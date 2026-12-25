@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
-import { Brain, CalendarDays, BellRing, Focus as FocusIcon, LayoutDashboard, PlayCircle, Settings as SettingsIcon, ShieldOff, Video } from 'lucide-react';
+import { Brain, CalendarDays, BellRing, Focus as FocusIcon, LayoutDashboard, PlayCircle, Settings as SettingsIcon, ShieldOff, Video, BookOpenCheck } from 'lucide-react';
 import { StoreProvider, useStore } from '@/lib/store';
 import { applyTheme } from '@/lib/theme';
 import Onboarding from '@/components/Onboarding';
@@ -11,11 +11,12 @@ import AIStudy from '@/pages/AIStudy';
 import Focus from '@/pages/Focus';
 import Alarms from '@/pages/Alarms';
 import AppBlocker from '@/pages/AppBlocker';
+import QuestionBank from '@/pages/QuestionBank';
 import { todayLocalISO } from '@/lib/types';
 import { loadAlarms, startAlarmLoop } from '@/lib/alarm';
 import type { Alarm } from '@/lib/types';
 
-type Tab = 'dashboard' | 'schedule' | 'lectures' | 'ai' | 'focus' | 'alarms' | 'blocker' | 'settings';
+type Tab = 'dashboard' | 'schedule' | 'lectures' | 'ai' | 'focus' | 'alarms' | 'blocker' | 'qbank' | 'settings';
 
 const TABS: { id: Tab; label: string; icon: typeof LayoutDashboard }[] = [
   { id: 'dashboard', label: 'Dashboard', icon: LayoutDashboard },
@@ -25,6 +26,7 @@ const TABS: { id: Tab; label: string; icon: typeof LayoutDashboard }[] = [
   { id: 'ai', label: 'AI Study', icon: Brain },
   { id: 'alarms', label: 'Alarms', icon: BellRing },
   { id: 'blocker', label: 'Blocker', icon: ShieldOff },
+  { id: 'qbank', label: 'QBank', icon: BookOpenCheck },
   { id: 'settings', label: 'Settings', icon: SettingsIcon },
 ];
 
@@ -93,6 +95,7 @@ function Shell() {
         {tab === 'ai' && <AIStudy />}
         {tab === 'alarms' && <Alarms />}
         {tab === 'blocker' && <AppBlocker />}
+        {tab === 'qbank' && <QuestionBank />}
         {tab === 'settings' && <SettingsPage />}
       </main>
 

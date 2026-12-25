@@ -196,6 +196,35 @@ export interface GeneratedResponse {
   createdAt: number;
 }
 
+export type QuestionSource = 'pyq' | 'imported' | 'ai';
+
+export interface QuestionBankItem {
+  id: string;
+  source: QuestionSource;
+  question: string;
+  options: string[];
+  correctIndex: number;
+  explanation: string;
+  subjectId?: string | null;
+  topicId?: string | null;
+  examYear?: number | null;
+  difficulty: MCQDifficulty;
+  sourceDocumentId?: string | null;
+  sourceDocumentName?: string | null;
+  sourcePage?: number | null;
+  imageUrls?: string[];
+  ocrUsed?: boolean;
+  needsVerification?: boolean;
+  verified?: boolean;
+  tags: string[];
+  bookmarked?: boolean;
+  fingerprint: string;
+  attemptCount?: number;
+  correctCount?: number;
+  lastAttemptAt?: number | null;
+  createdAt: number;
+}
+
 export interface Backup {
   version: 1;
   exportedAt: number;
@@ -213,6 +242,7 @@ export interface Backup {
   alarms?: Alarm[];
   activeFocus?: ActiveFocus[];
   rewards?: StudyReward[];
+  questionBank?: QuestionBankItem[];
 }
 
 export function todayLocalISO(): string {

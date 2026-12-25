@@ -15,10 +15,11 @@ import type {
   Alarm,
   ActiveFocus,
   StudyReward,
+  QuestionBankItem,
 } from './types';
 
 const DB_NAME = 'medtrack-pg';
-const DB_VERSION = 3;
+const DB_VERSION = 4;
 
 export interface StoreShape {
   subjects: Subject;
@@ -35,6 +36,7 @@ export interface StoreShape {
   alarms: Alarm;
   activeFocus: ActiveFocus;
   rewards: StudyReward;
+  questionBank: QuestionBankItem;
 }
 
 let dbPromise: Promise<IDBPDatabase> | null = null;
@@ -95,6 +97,12 @@ export function getDB(): Promise<IDBPDatabase> {
           const r = db.createObjectStore('rewards', { keyPath: 'id' });
           r.createIndex('byCreatedAt', 'createdAt');
           r.createIndex('byStatus', 'status');
+        }
+        if (!db.objectStoreNames.contains('questionBank')) {
+          const q = db.createObjectStore('questionBank', { keyPath: 'id' });
+          q.createIndex('bySubject', 'subjectId');
+          q.createIndex('bySource', 'source');
+          q.createIndex('byFingerprint', 'fingerprint');
         }
       },
     });
@@ -194,6 +202,7 @@ export async function exportBackup(): Promise<Backup> {
     alarms: await getAll('alarms'),
     activeFocus: await getAll('activeFocus'),
     rewards: await getAll('rewards'),
+    questionBank: await getAll('questionBank'),
   };
 }
 
@@ -222,6 +231,7 @@ export async function importBackup(b: Backup, replace: boolean): Promise<void> {
     for (const item of b.alarms ?? []) requests.push(tx.objectStore('alarms').put(item));
     for (const item of b.activeFocus ?? []) requests.push(tx.objectStore('activeFocus').put(item));
     for (const item of b.rewards ?? []) requests.push(tx.objectStore('rewards').put(item));
+    for (const item of b.questionBank ?? []) requests.push(tx.objectStore('questionBank').put(item));
     if (b.settings) requests.push(tx.objectStore('settings').put(b.settings));
     if (b.aiSettings) requests.push(tx.objectStore('aiSettings').put({ ...b.aiSettings, authToken: '', onlineApiKey: '' }));
     await Promise.all([...requests, tx.done]);
@@ -241,6 +251,7 @@ export async function importBackup(b: Backup, replace: boolean): Promise<void> {
   if (b.alarms) await putMany('alarms', b.alarms);
   if (b.activeFocus) await putMany('activeFocus', b.activeFocus);
   if (b.rewards) await putMany('rewards', b.rewards);
+  if (b.questionBank) await putMany('questionBank', b.questionBank);
   if (b.settings) await put('settings', b.settings);
   if (b.aiSettings) await put('aiSettings', { ...b.aiSettings, authToken: '', onlineApiKey: '' });
 }
