@@ -10,10 +10,14 @@ import {
   ListChecks,
   Play,
   RefreshCw,
+  ShieldCheck,
+  ShieldOff,
   Sparkles,
+  Timer,
 } from 'lucide-react';
 import { useStore } from '@/lib/store';
 import { getAll } from '@/lib/db';
+import { appGuard, isNativeAndroid, type AppGuardStatus, type UsageToday } from '@/lib/appguard';
 import type { GeneratedMCQ } from '@/lib/types';
 import { ProgressRing, SectionTitle, StatCard, EmptyState } from '@/components/ui';
 import { daysBetween, formatMinutes, todayLocalISO } from '@/lib/types';
@@ -30,6 +34,16 @@ const TYPE_META: Record<ScheduleTask['type'], { icon: typeof Play; label: string
 export default function Dashboard({ todayTasks, onOpenSchedule }: { todayTasks: ScheduleTask[]; onOpenSchedule: () => void }) {
   const { subjects, lectures, sessions, settings, completeTask, postponeTask } = useStore();
   const [savedMCQs, setSavedMCQs] = useState<GeneratedMCQ[]>([]);
+  const [guardStatus, setGuardStatus] = useState<AppGuardStatus | null>(null);
+  const [usage, setUsage] = useState<UsageToday | null>(null);
+  const native = isNativeAndroid();
+
+  useEffect(() => {
+    let active = true;
+    appGuard.getStatus().then((s) => { if (active) setGuardStatus(s); }).catch(() => undefined);
+    appGuard.getUsageToday().then((u) => { if (active) setUsage(u); }).catch(() => undefined);
+    return () => { active = false; };
+  }, []);
 
   useEffect(() => {
     let active = true;
@@ -93,6 +107,10 @@ export default function Dashboard({ todayTasks, onOpenSchedule }: { todayTasks: 
   const mcqCorrect = savedMCQs.reduce((sum, item) => sum + (item.correctCount ?? 0), 0);
   const mcqAccuracy = mcqAttempts ? Math.round((mcqCorrect / mcqAttempts) * 100) : 0;
   const maxWeeklyMinutes = Math.max(60, ...stats.weeklyStudy.map((day) => day.minutes));
+  const focusSessionsToday = sessions.filter(
+    (s) => s.kind === 'focus' && !s.interrupted && new Date(s.startAt).toDateString() === new Date().toDateString(),
+  ).length;
+  const blockerArmed = !!(guardStatus?.enforcementEnabled && guardStatus?.usageAccessGranted && guardStatus?.accessibilityServiceEnabled);
 
   if (!settings) return null;
 

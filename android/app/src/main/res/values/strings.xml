@@ -1,0 +1,8 @@
+<?xml version='1.0' encoding='utf-8'?>
+<resources>
+    <string name="app_name">MedTrack PG</string>
+    <string name="title_activity_main">MedTrack PG</string>
+    <string name="package_name">com.medtrackpg.app</string>
+    <string name="custom_url_scheme">com.medtrackpg.app</string>
+    <string name="accessibility_service_description">MedTrack PG uses this service ONLY to detect when a restricted app opens, so it can show a blocking screen. It never reads screen content, collects keystrokes or transmits any data. All monitoring happens on this device only.</string>
+</resources>
