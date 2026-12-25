@@ -261,3 +261,36 @@ Strict Focus mode only hides the pause button in MedTrack. It cannot block YouTu
 - No browser/Android device was available here for runtime IndexedDB, timer, notification, PDF or PWA interaction tests. The checklist above is how to verify these on the tablet.
 - The official LM Playground public app documentation does not currently establish a local HTTP API for the installed version. Direct Qwen integration is conditional on a compatible API endpoint being exposed by the actual runtime.
 - This package prepares an installable PWA, not a signed native APK. A native APK would require an additional Capacitor/TWA or Android Studio packaging and signing stage.
+
+## 10. Android-native App Blocker (Capacitor build)
+
+The project now includes an optional Android-native App Usage Monitor and App Blocker, built with Capacitor and Kotlin. Key facts:
+
+- Web/PWA behavior is unchanged: in a browser the app cannot monitor or block anything, and the new App Blocker page shows an honest "needs Android app" notice.
+- Native enforcement uses an AccessibilityService and Room/SQLite (all on-device). Usage statistics come from UsageStatsManager under a user-granted usage-access permission.
+- All records stay on the device. No cloud API, account, or payment is involved.
+
+### Building the Android APK
+
+This could NOT be verified in the web sandbox (no Java/Android SDK available). On a machine with Android Studio:
+
+```bash
+npm ci
+npm run build
+npx cap sync android
+npx cap open android   # then Build > Generate Signed APK in Android Studio
+```
+
+### Requires physical-device testing (NOT verified)
+
+Until these pass on a real device, treat the feature as unverified:
+
+1. Usage access permission flow opens Android settings and the toggle is detected.
+2. Accessibility service can be enabled and its status reflects truthfully in the app.
+3. Restricting an app actually shows the blocking screen when that app opens.
+4. Focus-mode blocking, schedules, daily limits, temporary allowance and emergency override behave as intended.
+5. Blocking still works after device reboot and after MedTrack is killed.
+6. Revoking a permission mid-use is reflected honestly in the app UI.
+7. Daily usage limits trigger correctly after the set number of minutes.
+
+The app intentionally reports permission/enforcement status truthfully rather than claiming blocking is active when it is not.

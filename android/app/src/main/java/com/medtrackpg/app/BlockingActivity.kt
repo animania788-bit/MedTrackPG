@@ -64,7 +64,13 @@ class BlockingActivity : Activity() {
             text = "Emergency override (15 min)"
             setBackgroundColor(0xFF334155.toInt())
             setTextColor(0xFFE2E8F0.toInt())
-            setOnClickListener { finishAffinity() }
+            setOnClickListener {
+                val dao = EnforcementDatabase.get(this@BlockingActivity).enforcementStateDao()
+                val now = System.currentTimeMillis()
+                val current = dao.get() ?: EnforcementStateEntity(1, true, false, 0, 0)
+                dao.upsert(current.copy(emergencyOverrideUntil = now + 15 * 60_000L, updatedAt = now))
+                finish()
+            }
         }
 
         layout.addView(title)

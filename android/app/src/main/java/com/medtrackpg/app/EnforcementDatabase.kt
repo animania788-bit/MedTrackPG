@@ -157,7 +157,7 @@ abstract class EnforcementDatabase : RoomDatabase() {
                     context.applicationContext,
                     EnforcementDatabase::class.java,
                     "medtrack-enforcement.db",
-                ).build().also { instance = it }
+                ).allowMainThreadQueries().build().also { instance = it }
             }
     }
 }

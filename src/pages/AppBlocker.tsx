@@ -295,7 +295,7 @@ export default function AppBlocker() {
         ) : (
           <>
             <p className="text-sm text-slate-500 dark:text-slate-400">
-              Total tracked: <span className="font-bold text-slate-700 dark:text-slate-200">{formatMinutes(usage.totalMinutes)}</span>
+              Total tracked: <span className="font-bold text-slate-700 dark:text-slate-200">{formatMinutes(usage?.totalMinutes ?? 0)}</span>
             </p>
             {usageApps.length === 0 ? (
               <p className="text-sm text-slate-400">No usage recorded yet today.</p>

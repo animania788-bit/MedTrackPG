@@ -22,12 +22,7 @@ import java.util.Calendar
 import java.util.Date
 import java.util.Locale
 
-@CapacitorPlugin(
-    name = "AppGuard",
-    permissions = [
-        Permission(strings = [Manifest.permission.PACKAGE_USAGE_STATS], custom = true),
-    ],
-)
+@CapacitorPlugin(name = "AppGuard")
 class AppGuardPlugin : Plugin() {
 
     private val db by lazy { EnforcementDatabase.get(context) }

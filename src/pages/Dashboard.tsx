@@ -291,6 +291,24 @@ export default function Dashboard({ todayTasks, onOpenSchedule }: { todayTasks: 
           <StatCard label="Day target" value={formatMinutes(stats.todayMinutes)} icon={<AlarmClock size={18} />} />
           <StatCard label="MCQs attempted" value={mcqAttempts} icon={<ListChecks size={18} />} />
           <StatCard label="MCQ accuracy" value={`${mcqAccuracy}%`} icon={<CheckCircle2 size={18} />} tone={mcqAccuracy >= 70 ? 'success' : 'default'} />
+          <StatCard
+            label="Screen time today"
+            value={native && usage?.permissionGranted ? formatMinutes(usage.totalMinutes) : '—'}
+            icon={<Timer size={18} />}
+          />
+          <StatCard label="Focus sessions" value={focusSessionsToday} icon={<Flame size={18} />} />
+          <StatCard
+            label="Time saved"
+            value={formatMinutes(stats.studiedToday)}
+            icon={<Sparkles size={18} />}
+            tone="success"
+          />
+          <StatCard
+            label="Blocking"
+            value={native ? (blockerArmed ? 'Active' : guardStatus?.enforcementEnabled ? 'Permissions needed' : 'Off') : 'N/A'}
+            icon={blockerArmed ? <ShieldCheck size={18} /> : <ShieldOff size={18} />}
+            tone={blockerArmed ? 'success' : 'default'}
+          />
         </div>
       </section>
 
@@ -304,6 +322,9 @@ export default function Dashboard({ todayTasks, onOpenSchedule }: { todayTasks: 
 
       <p className="pb-2 text-center text-xs text-slate-400">
         Exam: {new Date(examDate + 'T00:00:00').toLocaleDateString(undefined, { day: 'numeric', month: 'long', year: 'numeric' })}
+        {native
+          ? ' · Screen time and blocking run natively on this device; data never leaves it.'
+          : ' · Screen-time and app-blocking stats appear when the Android app is installed.'}
       </p>
     </div>
   );
