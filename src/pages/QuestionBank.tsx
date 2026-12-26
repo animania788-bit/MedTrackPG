@@ -51,7 +51,16 @@ export default function QuestionBank() {
   const fileRef = useRef<HTMLInputElement>(null);
 
   const refresh = useCallback(async () => {
-    setQuestions(await getAllQuestions());
+  const all = await getAllQuestions();
+  setQuestions(all);
+
+  setSelectedAnswers(
+    Object.fromEntries(all.map((q) => [q.id, q.selectedAnswer ?? null]))
+  );
+
+  setSubmittedAnswers(
+    Object.fromEntries(all.map((q) => [q.id, q.answerSubmitted ?? false]))
+  );
   }, []);
 
   useEffect(() => {
@@ -137,6 +146,20 @@ export default function QuestionBank() {
     window.alert(`${imported} question(s) imported.`);
   };
 
+  const selectAnswer = async (item: QuestionBankItem, choice: number) => {
+    if (submittedAnswers[item.id] || savingAttempts[item.id]) return;
+
+    setSelectedAnswers((prev) => ({ ...prev, [item.id]: choice }));
+
+    const latest = (await getAllQuestions()).find((q) => q.id === item.id);
+    if (!latest) return;
+
+    await updateQuestion({
+      ...latest,
+      selectedAnswer: choice,
+      answerSubmitted: false,
+    });
+  };
 
   const submitAnswer = async (item: QuestionBankItem) => {
     const choice = selectedAnswers[item.id];
@@ -153,6 +176,8 @@ export default function QuestionBank() {
         correctCount: (latest.correctCount ?? 0) +
           (latest.correctIndex >= 0 && choice === latest.correctIndex ? 1 : 0),
         lastAttemptAt: Date.now(),
+        selectedAnswer: choice,
+        answerSubmitted: true,
       });
 
       setSubmittedAnswers((prev) => ({ ...prev, [item.id]: true }));
@@ -355,7 +380,7 @@ export default function QuestionBank() {
                         key={idx}
                         type="button"
                         disabled={submitted || !!savingAttempts[item.id]}
-                        onClick={() => setSelectedAnswers((prev) => ({ ...prev, [item.id]: idx }))}
+                        onClick={() => void selectAnswer(item, idx)}
                         className={'flex w-full items-start gap-2 rounded-lg border px-3 py-2 text-left text-sm ' + optionClass + (submitted ? '' : ' hover:border-sky-400')}
                       >
                         <span className="font-bold">{'ABCD'[idx]}.</span>

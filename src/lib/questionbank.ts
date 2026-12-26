@@ -72,7 +72,7 @@ async function extractPdfPagesWithOcr(
 
 // ---------- Question parsing ----------
 
-const OPTION_PATTERN = /^\s*(?:\(([A-Da-d])\)|([A-Da-d])[).:]|([1-4])[).:])\s+/g;
+const OPTION_PATTERN = /(?:^|\s)(?:\(([A-Da-d])\)|([A-Da-d])[).:]|([1-4])[).:])\s+/g;
 
 export function parseQuestionsFromText(text: string, source: QuestionSource): ParsedQuestion[] {
   const normalized = text

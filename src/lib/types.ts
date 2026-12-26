@@ -139,6 +139,8 @@ export interface GeneratedMCQ {
   attemptCount?: number;
   correctCount?: number;
   lastAttemptAt?: number | null;
+  selectedAnswer?: number | null;
+  answerSubmitted?: boolean;
   sourceOnly?: boolean;
   createdAt: number;
 }
@@ -222,6 +224,8 @@ export interface QuestionBankItem {
   attemptCount?: number;
   correctCount?: number;
   lastAttemptAt?: number | null;
+  selectedAnswer?: number | null;
+  answerSubmitted?: boolean;
   createdAt: number;
 }
 
