@@ -40,7 +40,10 @@ async function extractPdfPagesWithOcr(
     for (let pageNumber = 1; pageNumber <= maxPage; pageNumber++) {
       const page = await pdf.getPage(pageNumber);
       const content = await page.getTextContent();
-      let text = content.items.map((i) => ('str' in i ? i.str : '')).join(' ').replace(/\s+/g, ' ').trim();
+      let text = content.items.map((i) => {
+        if (!('str' in i)) return '';
+        return i.str + (('hasEOL' in i && i.hasEOL) ? '\n' : ' ');
+      }).join('').replace(/[ \t]+\n/g, '\n').replace(/\n{3,}/g, '\n\n').trim();
       let ocr = false;
       if (!text && useOcr) {
         try {
@@ -51,7 +54,7 @@ async function extractPdfPagesWithOcr(
           const ctx = canvas.getContext('2d');
           if (ctx) {
             await page.render({ canvasContext: ctx, viewport }).promise;
-            text = (await ocrPage(canvas)).replace(/\s+/g, ' ').trim();
+            text = (await ocrPage(canvas)).replace(/\r\n?/g, '\n').trim();
             ocr = true;
           }
         } catch {
@@ -69,15 +72,17 @@ async function extractPdfPagesWithOcr(
 
 // ---------- Question parsing ----------
 
-const OPTION_PATTERN = /^\s*(?:\(?([A-Da-d])\)?[).:]|([1-4])[).:])\s+/;
+const OPTION_PATTERN = /^\s*(?:\(([A-Da-d])\)|([A-Da-d])[).:]|([1-4])[).:])\s+/g;
 
 export function parseQuestionsFromText(text: string, source: QuestionSource): ParsedQuestion[] {
   const normalized = text
     .replace(/\r\n?/g, '\n')
-    .replace(/[""]?/g, '"')
+    .replace(/[“”]/g, '"')
     .replace(/['']/g, "'");
+
   const blocks = normalized.split(/\n(?=\s*(?:Q(?:uestion)?\s*)?\d+\s*[.):])/);
   const out: ParsedQuestion[] = [];
+
   for (const block of blocks) {
     const q = parseQuestionBlock(block, source);
     if (q) out.push(q);
@@ -96,53 +101,100 @@ export interface ParsedQuestion {
 }
 
 function parseQuestionBlock(block: string, source: QuestionSource): ParsedQuestion | null {
-  const lines = block.split('\n').map((l) => l.trim()).filter(Boolean);
+  const lines = block.split('\n').map((line) => line.trim()).filter(Boolean);
   if (!lines.length) return null;
 
-  const questionLine = lines[0].replace(/^\s*(?:Q(?:uestion)?\s*)?\d+\s*[.):]\s*/i, '').trim();
-  if (questionLine.length < 10) return null;
-
+  const questionParts: string[] = [];
   const options: string[] = [];
   let explanation = '';
   let answerLineFound = false;
   let correctIndex = -1;
-  let examYear: number | null = null;
-
-  const yearMatch = questionLine.match(/\b(19|20)\d{2}\b/);
-  if (yearMatch) examYear = Number(yearMatch[0]);
-
   let currentOption = -1;
-  for (let i = 1; i < lines.length; i++) {
-    const line = lines[i];
-    const optMatch = line.match(OPTION_PATTERN);
-    if (optMatch && options.length < 4) {
-      currentOption = options.length;
-      options.push(line.replace(OPTION_PATTERN, '').trim());
+  let readingExplanation = false;
+
+  for (let lineIndex = 0; lineIndex < lines.length; lineIndex++) {
+    let line = lines[lineIndex];
+
+    if (lineIndex === 0) {
+      line = line.replace(/^\s*(?:Q(?:uestion)?\s*)?\d+\s*[.):]\s*/i, '').trim();
+    }
+
+    const answerMatch = line.match(/^(?:Ans(?:wer)?|Correct\s+answer)\s*[:.]?\s*\(?([A-Da-d1-4])\)?[.!]?\s*$/i);
+    if (answerMatch) {
+      const value = answerMatch[1].toUpperCase();
+      const index = 'ABCD'.indexOf(value) >= 0 ? 'ABCD'.indexOf(value) : Number(value) - 1;
+      if (index >= 0 && index < 4) {
+        correctIndex = index;
+        answerLineFound = true;
+      }
+      currentOption = -1;
       continue;
     }
-    const ansMatch = line.match(/^\s*(?:Ans(?:wer)?\s*[:.]?\s*|\bAnswer\b\s*:?\s*)\(?([A-Da-d1-4])\)?\s*$/i);
-    if (ansMatch && options.length) {
-      const letter = ansMatch[1].toUpperCase();
-      const idx = 'ABCD'.indexOf(letter) >= 0 ? 'ABCD'.indexOf(letter) : Number(letter) - 1;
-      if (idx >= 0 && idx < options.length) {
-        correctIndex = idx;
-        answerLineFound = true;
+
+    if (/^(?:Exp(?:lanation)?|Reason)\s*[:.]/i.test(line)) {
+      explanation = line.replace(/^(?:Exp(?:lanation)?|Reason)\s*[:.]\s*/i, '');
+      readingExplanation = true;
+      currentOption = -1;
+      continue;
+    }
+
+    if (readingExplanation) {
+      explanation += (explanation ? ' ' : '') + line;
+      continue;
+    }
+
+    const matches = [...line.matchAll(OPTION_PATTERN)];
+
+    if (matches.length) {
+      const first = matches[0];
+      const prefix = line.slice(0, first.index).trim();
+
+      if (options.length === 0 && prefix) {
+        questionParts.push(prefix);
+      } else if (currentOption >= 0 && prefix) {
+        options[currentOption] += ' ' + prefix;
+      }
+
+      for (let i = 0; i < matches.length && options.length < 4; i++) {
+        const match = matches[i];
+        const contentStart = (match.index ?? 0) + match[0].length;
+        const contentEnd = i + 1 < matches.length
+          ? matches[i + 1].index ?? line.length
+          : line.length;
+
+        const optionText = line.slice(contentStart, contentEnd).trim();
+        if (!optionText) continue;
+
+        currentOption = options.length;
+        options.push(optionText);
       }
       continue;
     }
-    if (/^\s*(?:Exp(?:lanation)?|Reason)\s*[:.]/i.test(line)) {
-      explanation = line.replace(/^\s*(?:Exp(?:lanation)?|Reason)\s*[:.]\s*/i, '');
-      continue;
-    }
-    if (currentOption >= 0 && explanation === '') {
-      options[currentOption] += ` ${line}`;
-    } else if (explanation !== '') {
-      explanation += ` ${line}`;
+
+    if (currentOption >= 0 && options.length > 0) {
+      options[currentOption] += ' ' + line;
+    } else if (options.length === 0) {
+      questionParts.push(line);
     }
   }
 
-  if (!questionLine || options.length !== 4 || correctIndex < 0) return null;
-  return { question: questionLine, options, correctIndex, explanation, answerLineFound, examYear, source };
+  const question = questionParts.join(' ').trim();
+  if (question.length < 10 || options.length !== 4 || options.some((option) => !option.trim())) {
+    return null;
+  }
+
+  const yearMatch = question.match(/\b(?:19|20)\d{2}\b/);
+  const examYear = yearMatch ? Number(yearMatch[0]) : null;
+
+  return {
+    question,
+    options,
+    correctIndex,
+    explanation,
+    answerLineFound,
+    examYear,
+    source,
+  };
 }
 
 // ---------- Duplicate detection ----------

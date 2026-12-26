@@ -44,6 +44,10 @@ export default function QuestionBank() {
   const [manualText, setManualText] = useState('');
   const [manualSource, setManualSource] = useState<QuestionSource>('imported');
   const [showManual, setShowManual] = useState(false);
+  const [selectedAnswers, setSelectedAnswers] = useState<Record<string, number | null>>({});
+  const [submittedAnswers, setSubmittedAnswers] = useState<Record<string, boolean>>({});
+  const [savingAttempts, setSavingAttempts] = useState<Record<string, boolean>>({});
+
   const fileRef = useRef<HTMLInputElement>(null);
 
   const refresh = useCallback(async () => {
@@ -95,7 +99,7 @@ export default function QuestionBank() {
   const importManual = async () => {
     const parsed = parseQuestionsFromText(manualText, manualSource);
     if (!parsed.length) {
-      window.alert('No complete questions found. Each needs a question line, options A-D and an "Answer: X" line.');
+      window.alert('No complete questions found. Each needs a question line and four A-D options. The answer line is optional.');
       return;
     }
     const existing = new Set((await getAllQuestions()).map((q) => q.fingerprint));
@@ -133,12 +137,41 @@ export default function QuestionBank() {
     window.alert(`${imported} question(s) imported.`);
   };
 
+
+  const submitAnswer = async (item: QuestionBankItem) => {
+    const choice = selectedAnswers[item.id];
+    if (choice == null || submittedAnswers[item.id] || savingAttempts[item.id]) return;
+
+    setSavingAttempts((prev) => ({ ...prev, [item.id]: true }));
+    try {
+      const latest = (await getAllQuestions()).find((q) => q.id === item.id);
+      if (!latest) return;
+
+      await updateQuestion({
+        ...latest,
+        attemptCount: (latest.attemptCount ?? 0) + 1,
+        correctCount: (latest.correctCount ?? 0) +
+          (latest.correctIndex >= 0 && choice === latest.correctIndex ? 1 : 0),
+        lastAttemptAt: Date.now(),
+      });
+
+      setSubmittedAnswers((prev) => ({ ...prev, [item.id]: true }));
+      await refresh();
+    } finally {
+      setSavingAttempts((prev) => ({ ...prev, [item.id]: false }));
+    }
+  };
+
   const toggleBookmark = async (item: QuestionBankItem) => {
     await updateQuestion({ ...item, bookmarked: !item.bookmarked });
     await refresh();
   };
 
   const toggleVerified = async (item: QuestionBankItem) => {
+    if (!item.verified && item.correctIndex < 0) {
+      window.alert('Add or confirm the correct answer before verifying this question.');
+      return;
+    }
     await updateQuestion({ ...item, verified: !item.verified, needsVerification: item.verified ? item.needsVerification : false });
     await refresh();
   };
@@ -308,21 +341,64 @@ export default function QuestionBank() {
                   </div>
                 </div>
                 <p className="text-sm font-semibold">{item.question}</p>
-                <ul className="space-y-1 text-sm">
-                  {item.options.map((opt, idx) => (
-                    <li
-                      key={idx}
-                      className={`flex items-start gap-2 rounded-lg px-2.5 py-1.5 ${
-                        idx === item.correctIndex
-                          ? 'bg-emerald-50 font-medium text-emerald-900 dark:bg-emerald-950/50 dark:text-emerald-200'
-                          : 'bg-slate-50 text-slate-600 dark:bg-slate-800/60 dark:text-slate-300'
-                      }`}
+                <div className="space-y-2">
+                  {item.options.map((opt, idx) => {
+                    const selected = selectedAnswers[item.id] === idx;
+                    const submitted = !!submittedAnswers[item.id];
+                    const correct = item.correctIndex >= 0 && idx === item.correctIndex;
+                    let optionClass = 'border-slate-200 bg-slate-50 dark:border-slate-700 dark:bg-slate-800/60';
+                    if (submitted && correct) optionClass = 'border-emerald-400 bg-emerald-50 text-emerald-900 dark:bg-emerald-950/40 dark:text-emerald-200';
+                    else if (submitted && selected && item.correctIndex >= 0) optionClass = 'border-rose-400 bg-rose-50 text-rose-900 dark:bg-rose-950/40 dark:text-rose-200';
+                    else if (selected) optionClass = 'border-sky-500 bg-sky-50 dark:bg-sky-950/40';
+                    return (
+                      <button
+                        key={idx}
+                        type="button"
+                        disabled={submitted || !!savingAttempts[item.id]}
+                        onClick={() => setSelectedAnswers((prev) => ({ ...prev, [item.id]: idx }))}
+                        className={'flex w-full items-start gap-2 rounded-lg border px-3 py-2 text-left text-sm ' + optionClass + (submitted ? '' : ' hover:border-sky-400')}
+                      >
+                        <span className="font-bold">{'ABCD'[idx]}.</span>
+                        <span>{opt}</span>
+                      </button>
+                    );
+                  })}
+                  {!submittedAnswers[item.id] ? (
+                    <button
+                      type="button"
+                      className="btn-primary w-full text-sm"
+                      disabled={selectedAnswers[item.id] == null || !!savingAttempts[item.id]}
+                      onClick={() => void submitAnswer(item)}
                     >
-                      <span className="font-bold">{'ABCD'[idx]}.</span>
-                      <span>{opt}</span>
-                    </li>
-                  ))}
-                </ul>
+                      {savingAttempts[item.id] ? 'Saving…' : 'Check answer'}
+                    </button>
+                  ) : (
+                    <div className="rounded-lg bg-slate-50 p-3 text-sm dark:bg-slate-800">
+                      {item.correctIndex < 0 ? (
+                        <p className="font-semibold text-amber-600">Answer unknown — needs verification.</p>
+                      ) : selectedAnswers[item.id] === item.correctIndex ? (
+                        <p className="font-semibold text-emerald-600">Correct!</p>
+                      ) : (
+                        <p className="font-semibold text-rose-600">
+                          Incorrect — correct answer: {'ABCD'[item.correctIndex]}.
+                        </p>
+                      )}
+                      <p className="mt-1 text-xs text-slate-500">
+                        Attempts: {item.attemptCount ?? 0} · Correct: {item.correctCount ?? 0}
+                      </p>
+                      <button
+                        type="button"
+                        className="btn-secondary mt-2 text-xs"
+                        onClick={() => {
+                          setSelectedAnswers((prev) => ({ ...prev, [item.id]: null }));
+                          setSubmittedAnswers((prev) => ({ ...prev, [item.id]: false }));
+                        }}
+                      >
+                        Try again
+                      </button>
+                    </div>
+                  )}
+                </div>
                 {item.explanation && (
                   <p className="text-xs text-slate-500 dark:text-slate-400">
                     <strong>Explanation:</strong> {item.explanation}
@@ -423,6 +499,13 @@ function EditQuestionModal({
             />
           </div>
         ))}
+        <button
+          type="button"
+          className={`btn-ghost w-full text-sm ${correctIndex < 0 ? 'border border-amber-500 text-amber-600' : ''}`}
+          onClick={() => setCorrectIndex(-1)}
+        >
+          {correctIndex < 0 ? 'Answer unknown' : 'Clear answer / Mark unknown'}
+        </button>
         <textarea
           className="input h-20 w-full text-sm"
           placeholder="Explanation"
@@ -455,6 +538,8 @@ function EditQuestionModal({
               explanation: explanation.trim(),
               subjectId: subjectId || null,
               examYear: examYear ? Number(examYear) : null,
+              needsVerification: correctIndex < 0 ? true : item.needsVerification,
+              verified: correctIndex < 0 ? false : item.verified,
             })
           }
         >
