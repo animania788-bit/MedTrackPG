@@ -121,8 +121,8 @@ export default function AIStudy() {
             <div className="flex gap-3"><Sparkles className="mt-0.5 shrink-0 text-teal-600" size={20} /><div><p className="font-bold text-teal-800 dark:text-teal-200">Add a note source</p><p className="mt-1 text-sm text-teal-700/80 dark:text-teal-300/80">PDF extraction and TXT/MD/CSV reading happen in this browser. Extracted text is stored in IndexedDB. Scanned PDFs need OCR, which is not included.</p></div></div>
             <label className="btn-primary mt-3 w-full cursor-pointer"><Upload size={16} /> {busy ? 'Extracting text…' : 'Import PDF / TXT / MD'}<input className="hidden" type="file" accept="application/pdf,.pdf,text/plain,.txt,.md,.markdown,.csv,text/markdown,text/csv" disabled={busy} onChange={(event) => { const file = event.target.files?.[0]; if (file) void importSource(file); event.target.value = ''; }} /></label>
           </div>
-          <SectionTitle>Saved sources ({documents.length})</SectionTitle>
-          {documents.length === 0 ? <div className="card p-6 text-center text-sm text-slate-500">Import a text-based PDF or a TXT/Markdown file to begin.</div> : <div className="space-y-2">{documents.map((document) => <div key={document.id} className="card flex items-center gap-3 p-3.5"><FileText className="shrink-0 text-rose-500" size={20} /><div className="min-w-0 flex-1"><p className="truncate text-sm font-semibold">{document.name}</p><p className="text-xs text-slate-400">{document.type.toUpperCase()} · {document.pageCount} text chunks · {(document.sizeBytes / 1048576).toFixed(1)} MB</p></div><button className="btn-ghost text-xs text-rose-600" onClick={() => void deleteDocument(document.id)}>Delete</button></div>)}</div>}
+          <div className="flex items-center justify-between gap-2"><SectionTitle>Saved sources ({documents.length})</SectionTitle><a className="text-xs font-semibold text-teal-700 underline dark:text-teal-300" href="https://notebooklm.google.com/" target="_blank" rel="noreferrer">Open NotebookLM</a></div>
+          {documents.length === 0 ? <div className="card p-6 text-center text-sm text-slate-500">Import a text-based PDF or a TXT/Markdown file to begin.</div> : <div className="space-y-2">{documents.map((document) => <div key={document.id} className="card flex items-center gap-3 p-3.5"><FileText className="shrink-0 text-rose-500" size={20} /><div className="min-w-0 flex-1"><p className="truncate text-sm font-semibold">{document.name}</p><p className="text-xs text-slate-400">{document.type.toUpperCase()} · {document.pageCount} text chunks · {(document.sizeBytes / 1048576).toFixed(1)} MB</p></div><button className="btn-secondary px-2 text-xs" onClick={() => exportNotebookLMSource(document)} title="Export text for NotebookLM"><Download size={14} /> Export</button><button className="btn-ghost text-xs text-rose-600" onClick={() => void deleteDocument(document.id)}>Delete</button></div>)}</div>}
         </section>
       )}
 
@@ -220,6 +220,22 @@ function GeneratePanel({ documents, aiSettings, onGenerated, onMessage, onStatus
     <button className="btn-primary w-full" disabled={busy} onClick={() => void run()}>{busy ? <><LoaderCircle className="animate-spin" size={16} /> Generating…</> : <><MessageSquareText size={16} /> Generate with {aiSettings.provider === 'online' ? 'online AI' : aiSettings.provider === 'gemini' ? 'Gemini' : 'local Qwen'}</>}</button>
     <p className="text-xs text-slate-400">Local mode sends text only to your configured local server. Online and Gemini modes ask before sending prompt or source text. With no source selected, enter a topic such as acute appendicitis.</p>
   </section>;
+}
+
+function exportNotebookLMSource(source: StudyDocument) {
+  const content = [
+    `# ${source.name}`,
+    `Imported into MedTrack PG · ${source.pageCount} pages/chunks`,
+    '',
+    ...source.pages.map((page) => `## Page ${page.pageNumber}\n\n${page.text}`),
+  ].join('\n\n');
+  const blob = new Blob([content], { type: 'text/markdown;charset=utf-8' });
+  const url = URL.createObjectURL(blob);
+  const link = document.createElement('a');
+  link.href = url;
+  link.download = `${source.name.replace(/[^a-z0-9-_]+/gi, '_')}-notebooklm.md`;
+  link.click();
+  URL.revokeObjectURL(url);
 }
 
 function exportAnki(cards: GeneratedFlashcard[]) {
