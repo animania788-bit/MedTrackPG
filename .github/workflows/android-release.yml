@@ -1,6 +1,8 @@
 name: MedTrackPG signed Android release
 
 on:
+  push:
+    branches: [medtrackpg-repairs-audit-fixes]
   workflow_dispatch:
 
 permissions:
@@ -57,7 +59,7 @@ jobs:
         run: |
           APK="android/app/build/outputs/apk/release/app-release.apk"
           test -f "$APK"
-          apksigner verify --verbose "$APK"
+          "$ANDROID_HOME/build-tools/36.0.0/apksigner" verify --verbose "$APK"
       - uses: actions/upload-artifact@v4
         with:
           name: medtrackpg-signed-release-apk
