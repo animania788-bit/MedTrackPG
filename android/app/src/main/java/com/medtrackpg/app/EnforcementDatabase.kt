@@ -10,6 +10,7 @@ import androidx.room.PrimaryKey
 import androidx.room.Query
 import androidx.room.Room
 import androidx.room.RoomDatabase
+import java.util.Calendar
 
 /**
  * Authoritative native enforcement data. The web/IndexedDB layer is a mirror
@@ -159,5 +160,22 @@ abstract class EnforcementDatabase : RoomDatabase() {
                     "medtrack-enforcement.db",
                 ).allowMainThreadQueries().build().also { instance = it }
             }
+    }
+}
+
+/** Returns whether this schedule is active at the supplied local calendar time. */
+internal fun ScheduleEntity.isActiveAt(calendar: Calendar): Boolean {
+    val selectedDays = daysOfWeek.split(',').mapNotNull { it.trim().toIntOrNull() }.toSet()
+    if (selectedDays.isEmpty()) return false
+    val day = ((calendar.get(Calendar.DAY_OF_WEEK) + 5) % 7) + 1 // Monday=1..Sunday=7
+    val minute = calendar.get(Calendar.HOUR_OF_DAY) * 60 + calendar.get(Calendar.MINUTE)
+    return if (startMinute <= endMinute) {
+        day in selectedDays && minute in startMinute..endMinute
+    } else {
+        when {
+            minute >= startMinute -> day in selectedDays
+            minute <= endMinute -> ((day + 5) % 7) + 1 in selectedDays
+            else -> false
+        }
     }
 }

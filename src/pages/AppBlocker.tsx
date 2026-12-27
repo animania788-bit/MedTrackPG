@@ -51,6 +51,7 @@ export default function AppBlocker() {
   const [editingSchedule, setEditingSchedule] = useState<ScheduleRule | null>(null);
   const [showPrivacy, setShowPrivacy] = useState(false);
   const [busy, setBusy] = useState(false);
+  const [dailyLimitDrafts, setDailyLimitDrafts] = useState<Record<string, string>>({});
 
   const native = isNativeAndroid();
 
@@ -65,14 +66,28 @@ export default function AppBlocker() {
     setSchedules(scheds);
   }, []);
 
-  useEffect(() => {
-    refresh();
-  }, [refresh]);
-
   const loadUsage = useCallback(async () => {
     const u = await appGuard.getUsageToday();
     setUsage(u);
   }, []);
+
+  useEffect(() => {
+    refresh();
+  }, [refresh]);
+
+  useEffect(() => {
+    const refreshWhenVisible = () => {
+      if (document.visibilityState !== 'visible') return;
+      void refresh();
+      void loadUsage();
+    };
+    window.addEventListener('focus', refreshWhenVisible);
+    document.addEventListener('visibilitychange', refreshWhenVisible);
+    return () => {
+      window.removeEventListener('focus', refreshWhenVisible);
+      document.removeEventListener('visibilitychange', refreshWhenVisible);
+    };
+  }, [loadUsage, refresh]);
 
   useEffect(() => {
     loadUsage();
@@ -86,9 +101,9 @@ export default function AppBlocker() {
     setBusy(false);
   };
 
-  const toggleRestrict = async (pkg: string, currently: boolean) => {
+  const toggleRestrict = async (pkg: string, currently: boolean, dailyLimitMinutes: number) => {
     setBusy(true);
-    await appGuard.setAppRestricted(pkg, !currently, 0);
+    await appGuard.setAppRestricted(pkg, !currently, Math.max(0, Math.min(1440, Math.floor(dailyLimitMinutes) || 0)));
     await refresh();
     setBusy(false);
   };
@@ -329,20 +344,35 @@ export default function AppBlocker() {
                 .slice()
                 .sort((a, b) => b.minutes - a.minutes)
                 .map((app) => {
+                  const currentRestriction = restricted.find((r) => r.packageName === app.packageName);
                   const isRestricted = restrictedSet.has(app.packageName);
+                  const limitDraft = dailyLimitDrafts[app.packageName] ?? String(currentRestriction?.dailyLimitMinutes ?? 0);
                   return (
                     <li
                       key={app.packageName}
-                      className="flex items-center justify-between gap-3 rounded-xl bg-slate-50 p-3 dark:bg-slate-800/60"
+                      className="flex flex-wrap items-center justify-between gap-3 rounded-xl bg-slate-50 p-3 dark:bg-slate-800/60"
                     >
-                      <div className="min-w-0">
+                      <div className="min-w-0 flex-1">
                         <p className="truncate text-sm font-semibold">{app.appLabel}</p>
                         <p className="text-xs text-slate-500 dark:text-slate-400">{formatMinutes(app.minutes)} today</p>
+                        <label className="mt-2 flex items-center gap-2 text-xs text-slate-500 dark:text-slate-400">
+                          Daily limit (minutes; 0 = none)
+                          <input
+                            aria-label={`Daily limit for ${app.appLabel} in minutes`}
+                            className="input w-20 px-2 py-1 text-xs"
+                            type="number"
+                            min="0"
+                            max="1440"
+                            step="1"
+                            value={limitDraft}
+                            onChange={(event) => setDailyLimitDrafts((prev) => ({ ...prev, [app.packageName]: event.target.value }))}
+                          />
+                        </label>
                       </div>
                       <button
                         className={`btn-${isRestricted ? 'secondary' : 'primary'} shrink-0 px-3 py-2 text-xs`}
                         disabled={busy}
-                        onClick={() => toggleRestrict(app.packageName, isRestricted)}
+                        onClick={() => toggleRestrict(app.packageName, isRestricted, Number(limitDraft))}
                       >
                         {isRestricted ? 'Unrestrict' : 'Restrict'}
                       </button>

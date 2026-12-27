@@ -257,7 +257,7 @@ Strict Focus mode only hides the pause button in MedTrack. It cannot block YouTu
 
 ## 9. What is not verified / not included
 
-- The current delivery has been checked for JavaScript syntax, TypeScript/TSX syntax parsing and valid JSON configuration. A complete TypeScript typecheck and production build could not be completed in the packaging environment because the uploaded `node_modules` contained incomplete placeholder packages and a fresh `npm ci` timed out. Run the commands above on the tablet to install real dependencies and perform the full build.
+- The web TypeScript check and production build complete successfully. Lint completes with two warnings; the production build also reports a large-chunk warning and a duplicate PDF.js chunking warning. Capacitor sync succeeds, but an Android Gradle build was not verified here because only Java 27 is installed and no Android SDK is available.
 - No browser/Android device was available here for runtime IndexedDB, timer, notification, PDF or PWA interaction tests. The checklist above is how to verify these on the tablet.
 - The official LM Playground public app documentation does not currently establish a local HTTP API for the installed version. Direct Qwen integration is conditional on a compatible API endpoint being exposed by the actual runtime.
 - This package prepares an installable PWA, not a signed native APK. A native APK would require an additional Capacitor/TWA or Android Studio packaging and signing stage.
@@ -272,14 +272,16 @@ The project now includes an optional Android-native App Usage Monitor and App Bl
 
 ### Building the Android APK
 
-This could NOT be verified in the web sandbox (no Java/Android SDK available). On a machine with Android Studio:
+The Android build uses Capacitor 9 and requires Node.js 24 or newer for Capacitor CLI, JDK 21, and Android SDK Platform 36. From the repository root, build and sync the web app before invoking Gradle; `cap sync` generates native Gradle support files and copies the current web assets:
 
 ```bash
 npm ci
 npm run build
 npx cap sync android
-npx cap open android   # then Build > Generate Signed APK in Android Studio
+./android/gradlew -p android :app:assembleDebug
 ```
+
+The debug APK is written to `android/app/build/outputs/apk/debug/app-debug.apk`. For a signed release, open the project in Android Studio and use **Build > Generate Signed Bundle / APK**. The Android Gradle build was not verified in the current environment: its only installed Java runtime is 27 (unsupported by this Gradle/Groovy version), and no Android SDK is installed.
 
 ### Requires physical-device testing (NOT verified)
 

@@ -1,3 +1,5 @@
+import { registerPlugin } from '@capacitor/core';
+
 // Web bridge to the native Android AppGuard plugin.
 // In a browser (non-Android) every call resolves with a safe "unavailable"
 // result so the existing PWA keeps working unchanged.
@@ -57,14 +59,15 @@ interface PluginLike {
   getUsageToday: (o: Record<string, never>) => Promise<UsageToday>;
 }
 
+const nativeAppGuard = registerPlugin<PluginLike>('AppGuard');
+
 interface CapacitorGlobal {
   isNativePlatform?: () => boolean;
   getPlatform?: () => string;
 }
 
 function getPlugin(): PluginLike | null {
-  const cap = (window as unknown as { Capacitor?: { Plugins?: { AppGuard?: PluginLike } } }).Capacitor;
-  return cap?.Plugins?.AppGuard ?? null;
+  return isNativeAndroid() ? nativeAppGuard : null;
 }
 
 export function isNativeAndroid(): boolean {

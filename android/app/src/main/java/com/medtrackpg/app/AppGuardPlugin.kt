@@ -87,7 +87,7 @@ class AppGuardPlugin : Plugin() {
     }
 
     private fun isAccessibilityServiceEnabled(): Boolean {
-        val expected = "$packageName/${BlockingAccessibilityService::class.java.canonicalName}"
+        val expected = "${context.packageName}/${BlockingAccessibilityService::class.java.canonicalName}"
         val enabled = Settings.Secure.getString(
             context.contentResolver,
             Settings.Secure.ENABLED_ACCESSIBILITY_SERVICES,
@@ -323,25 +323,28 @@ class AppGuardPlugin : Plugin() {
             (it.packageName == pkg || it.packageName == "*") && it.untilEpochMs > now
         }
         if (allowance) return false
-        val restricted = db.appRestrictionDao().byPackage(pkg)?.enabled == true
-        if (!restricted) return false
+        val restriction = db.appRestrictionDao().byPackage(pkg) ?: return false
+        if (!restriction.enabled) return false
 
-        val cal = Calendar.getInstance()
-        val dayOfWeek = ((cal.get(Calendar.DAY_OF_WEEK) + 5) % 7) + 1 // 1=Mon..7=Sun
-        val minuteOfDay = cal.get(Calendar.HOUR_OF_DAY) * 60 + cal.get(Calendar.MINUTE)
+        if (state.focusModeActive) return true
+
+        if (restriction.dailyLimitMinutes > 0 && hasUsageAccess()) {
+            val calendar = Calendar.getInstance().apply {
+                set(Calendar.HOUR_OF_DAY, 0)
+                set(Calendar.MINUTE, 0)
+                set(Calendar.SECOND, 0)
+                set(Calendar.MILLISECOND, 0)
+            }
+            val usageManager = context.getSystemService(Context.USAGE_STATS_SERVICE) as? UsageStatsManager
+            val usedMinutes = usageManager
+                ?.queryAndAggregateUsageStats(calendar.timeInMillis, now)
+                ?.get(pkg)?.totalTimeInForeground?.div(60_000L) ?: 0L
+            if (usedMinutes >= restriction.dailyLimitMinutes) return true
+        }
+
         val schedules = db.scheduleDao().all().filter { it.enabled && (it.packageName == "*" || it.packageName == pkg) }
         if (schedules.isEmpty()) return true // always-on restriction
-
-        for (s in schedules) {
-            val days = s.daysOfWeek.split(',').mapNotNull { it.trim().toIntOrNull() }
-            if (dayOfWeek !in days) continue
-            val inWindow = if (s.startMinute <= s.endMinute) {
-                minuteOfDay in s.startMinute..s.endMinute
-            } else {
-                minuteOfDay >= s.startMinute || minuteOfDay <= s.endMinute
-            }
-            if (inWindow) return true
-        }
-        return false
+        val cal = Calendar.getInstance()
+        return schedules.any { it.isActiveAt(cal) }
     }
 }

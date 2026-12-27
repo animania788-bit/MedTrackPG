@@ -187,6 +187,14 @@ export default function QuestionBank() {
     }
   };
 
+  const retryAnswer = async (item: QuestionBankItem) => {
+    const latest = (await getAllQuestions()).find((q) => q.id === item.id);
+    if (!latest) return;
+    await updateQuestion({ ...latest, selectedAnswer: null, answerSubmitted: false });
+    setSelectedAnswers((prev) => ({ ...prev, [item.id]: null }));
+    setSubmittedAnswers((prev) => ({ ...prev, [item.id]: false }));
+  };
+
   const toggleBookmark = async (item: QuestionBankItem) => {
     await updateQuestion({ ...item, bookmarked: !item.bookmarked });
     await refresh();
@@ -414,10 +422,7 @@ export default function QuestionBank() {
                       <button
                         type="button"
                         className="btn-secondary mt-2 text-xs"
-                        onClick={() => {
-                          setSelectedAnswers((prev) => ({ ...prev, [item.id]: null }));
-                          setSubmittedAnswers((prev) => ({ ...prev, [item.id]: false }));
-                        }}
+                        onClick={() => void retryAnswer(item)}
                       >
                         Try again
                       </button>

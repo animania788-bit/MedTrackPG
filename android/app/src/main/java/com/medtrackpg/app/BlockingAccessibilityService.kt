@@ -5,6 +5,12 @@ import android.accessibilityservice.AccessibilityServiceInfo
 import android.content.Context
 import android.content.Intent
 import android.view.accessibility.AccessibilityEvent
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 /**
  * Native enforcement authority. Detects foreground package changes through
@@ -15,6 +21,7 @@ import android.view.accessibility.AccessibilityEvent
 class BlockingAccessibilityService : AccessibilityService() {
 
     private val db by lazy { EnforcementDatabase.get(this) }
+    private val serviceScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private var lastBlockedPackage: String? = null
 
     override fun onServiceConnected() {
@@ -30,18 +37,34 @@ class BlockingAccessibilityService : AccessibilityService() {
 
     override fun onAccessibilityEvent(event: AccessibilityEvent?) {
         val pkg = event?.packageName?.toString() ?: return
-        if (pkg == packageName) return
+        if (pkg == packageName) {
+            if (event.className?.toString() != BlockingActivity::class.java.name) {
+                lastBlockedPackage = null
+            }
+            return
+        }
         // System UI and launcher events are skipped; only real app windows are evaluated
-        if (pkg.startsWith("com.android.systemui") || pkg.startsWith("com.android.launcher")) return
-
-        val restricted = enforceable(pkg) ?: return
-        if (!restricted) {
+        if (pkg.startsWith("com.android.systemui")) return
+        if (pkg.startsWith("com.android.launcher")) {
             lastBlockedPackage = null
             return
         }
-        if (pkg == lastBlockedPackage) return
-        lastBlockedPackage = pkg
-        showBlockingScreen(pkg)
+
+        // Room and UsageStatsManager queries can be slow. Never run them on
+        // Android's accessibility-event thread; only launch the overlay on main.
+        serviceScope.launch {
+            val restricted = enforceable(pkg)
+            withContext(Dispatchers.Main) {
+                if (restricted == true) {
+                    if (pkg != lastBlockedPackage) {
+                        lastBlockedPackage = pkg
+                        showBlockingScreen(pkg)
+                    }
+                } else {
+                    lastBlockedPackage = null
+                }
+            }
+        }
     }
 
     override fun onInterrupt() {}
@@ -53,16 +76,8 @@ class BlockingAccessibilityService : AccessibilityService() {
 
     override fun onDestroy() {
         instance = null
+        serviceScope.cancel()
         super.onDestroy()
-        // Attempt a self-restart if Android kills the service; the user can
-        // also be prompted from the UI when the service is found disabled.
-        val restart = Intent(this, BlockingAccessibilityService::class.java)
-        try {
-            startService(restart)
-        } catch (_: Exception) {
-            // Accessibility services cannot always be restarted from code;
-            // the UI shows the real status so the user can re-enable it.
-        }
     }
 
     /**
@@ -71,9 +86,11 @@ class BlockingAccessibilityService : AccessibilityService() {
      * allowances, emergency override). Excludes MedTrack itself and the
      * essential system packages (dialer, settings, launcher) from blocking.
      */
+    private fun isEssentialPackage(pkg: String): Boolean = ESSENTIAL_PACKAGES.any { pkg.startsWith(it) }
+
     private fun enforceable(pkg: String): Boolean? {
         if (pkg == packageName) return null
-        if (ESSENTIAL_PACKAGES.any { pkg.startsWith(it) }) return null
+        if (isEssentialPackage(pkg)) return null
         val state = db.enforcementStateDao().get() ?: return false
         if (!state.enforcementEnabled) return false
         if (state.emergencyOverrideUntil > System.currentTimeMillis()) return false
@@ -93,19 +110,7 @@ class BlockingAccessibilityService : AccessibilityService() {
         if (!focusBlocking && schedules.isEmpty()) return true
         if (focusBlocking) return true
         val cal = java.util.Calendar.getInstance()
-        val dayOfWeek = ((cal.get(java.util.Calendar.DAY_OF_WEEK) + 5) % 7) + 1
-        val minuteOfDay = cal.get(java.util.Calendar.HOUR_OF_DAY) * 60 + cal.get(java.util.Calendar.MINUTE)
-        for (s in schedules) {
-            val days = s.daysOfWeek.split(',').mapNotNull { it.trim().toIntOrNull() }
-            if (dayOfWeek !in days) continue
-            val inWindow = if (s.startMinute <= s.endMinute) {
-                minuteOfDay in s.startMinute..s.endMinute
-            } else {
-                minuteOfDay >= s.startMinute || minuteOfDay <= s.endMinute
-            }
-            if (inWindow) return true
-        }
-        return false
+        return schedules.any { it.isActiveAt(cal) }
     }
 
     private fun getTodayForegroundMinutes(pkg: String): Long {
@@ -119,7 +124,7 @@ class BlockingAccessibilityService : AccessibilityService() {
             ?: return 0
         return try {
             usm.queryAndAggregateUsageStats(cal.timeInMillis, System.currentTimeMillis())
-                .firstOrNull { it.key == pkg }?.value?.totalTimeInForeground?.div(60_000) ?: 0
+                .get(pkg)?.totalTimeInForeground?.div(60_000) ?: 0
         } catch (_: Exception) {
             0
         }
@@ -142,7 +147,7 @@ class BlockingAccessibilityService : AccessibilityService() {
         @Volatile var instance: BlockingAccessibilityService? = null
             private set
 
-        // Dialer, contacts, messaging, settings and the launcher are never blocked.
+        // Keep critical system functions accessible even during strict focus mode.
         private val ESSENTIAL_PACKAGES = listOf(
             "com.android.server.telecom",
             "com.android.dialer",
