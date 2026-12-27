@@ -177,13 +177,15 @@ function GeneratePanel({ documents, aiSettings, onGenerated, onMessage, onStatus
   const [query, setQuery] = useState('');
   const [count, setCount] = useState(10);
   const [startPage, setStartPage] = useState(1);
-  const [endPage, setEndPage] = useState(0);\n  const [chapterId, setChapterId] = useState('');
+  const [endPage, setEndPage] = useState(0);
+  const [chapterId, setChapterId] = useState('');
   const [difficulty, setDifficulty] = useState<'mixed' | 'easy' | 'moderate' | 'difficult'>('mixed');
   const [examStyle, setExamStyle] = useState<'NEET-PG' | 'INI-CET' | 'MBBS'>('NEET-PG');
   const [clinical, setClinical] = useState(true);
   const [sourceOnly, setSourceOnly] = useState(true);
   const [busy, setBusy] = useState(false);
-  const selected = useMemo(() => documents.find((document) => document.id === documentId), [documents, documentId]);\n  const detectedChapters = useMemo(() => selected ? detectDocumentChapters(selected) : [], [selected]);
+  const selected = useMemo(() => documents.find((document) => document.id === documentId), [documents, documentId]);
+  const detectedChapters = useMemo(() => selected ? detectDocumentChapters(selected) : [], [selected]);
 
   const run = async () => {
     if (!selected && !query.trim()) return onMessage('Choose a source document or enter a topic/question for general AI generation.');
