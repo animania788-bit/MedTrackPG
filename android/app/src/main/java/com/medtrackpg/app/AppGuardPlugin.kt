@@ -323,8 +323,25 @@ class AppGuardPlugin : Plugin() {
             (it.packageName == pkg || it.packageName == "*") && it.untilEpochMs > now
         }
         if (allowance) return false
-        val restricted = db.appRestrictionDao().byPackage(pkg)?.enabled == true
-        if (!restricted) return false
+        val restriction = db.appRestrictionDao().byPackage(pkg) ?: return false
+        if (!restriction.enabled) return false
+
+        val state = db.enforcementStateDao().get() ?: return false
+        if (state.focusModeActive) return true
+
+        if (restriction.dailyLimitMinutes > 0 && hasUsageAccess()) {
+            val calendar = Calendar.getInstance().apply {
+                set(Calendar.HOUR_OF_DAY, 0)
+                set(Calendar.MINUTE, 0)
+                set(Calendar.SECOND, 0)
+                set(Calendar.MILLISECOND, 0)
+            }
+            val usageManager = context.getSystemService(Context.USAGE_STATS_SERVICE) as? UsageStatsManager
+            val usedMinutes = usageManager
+                ?.queryAndAggregateUsageStats(calendar.timeInMillis, now)
+                ?.get(pkg)?.totalTimeInForeground?.div(60_000L) ?: 0L
+            if (usedMinutes >= restriction.dailyLimitMinutes) return true
+        }
 
         val schedules = db.scheduleDao().all().filter { it.enabled && (it.packageName == "*" || it.packageName == pkg) }
         if (schedules.isEmpty()) return true // always-on restriction
