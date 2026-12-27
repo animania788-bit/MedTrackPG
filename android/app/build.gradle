@@ -39,6 +39,8 @@ android {
 
     buildTypes {
         release {
+            applicationIdSuffix ".diagnostic"
+            versionNameSuffix "-diagnostic"
             minifyEnabled false
             if (System.getenv("MEDTRACK_RELEASE_STORE_FILE") &&
                 System.getenv("MEDTRACK_RELEASE_STORE_PASSWORD") &&
