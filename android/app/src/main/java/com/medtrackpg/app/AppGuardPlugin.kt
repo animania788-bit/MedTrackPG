@@ -326,6 +326,8 @@ class AppGuardPlugin : Plugin() {
         val restricted = db.appRestrictionDao().byPackage(pkg)?.enabled == true
         if (!restricted) return false
 
+        val schedules = db.scheduleDao().all().filter { it.enabled && (it.packageName == "*" || it.packageName == pkg) }
+        if (schedules.isEmpty()) return true // always-on restriction
         val cal = Calendar.getInstance()
         return schedules.any { it.isActiveAt(cal) }
     }
