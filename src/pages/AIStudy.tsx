@@ -394,7 +394,7 @@ function AISettingsModal({ open, settings, onClose, onSaved, onStatus }: { open:
       <div><label className="label">Exact model ID</label><input className="input" value={draft.model} onChange={(event) => setDraft({ ...draft, model: event.target.value })} placeholder="Copy model ID from the runtime" autoCapitalize="none" /></div>
       <div><label className="label">Optional local bearer token</label><input className="input" type="password" value={draft.authToken} onChange={(event) => setDraft({ ...draft, authToken: event.target.value })} autoComplete="off" /></div>
     </> : draft.provider === 'gemini' ? <>
-      <div><label className="label">Gemini model ID</label><input className="input" value={draft.geminiModel ?? 'gemini-2.5-flash'} onChange={(event) => setDraft({ ...draft, geminiModel: event.target.value })} placeholder="gemini-2.5-flash" /></div>
+      <div><label className="label">Gemini model ID</label><input className="input" value={draft.geminiModel ?? 'gemini-3.5-flash-lite'} onChange={(event) => setDraft({ ...draft, geminiModel: event.target.value })} placeholder="gemini-3.5-flash-lite" /></div>
       <div><label className="label">Gemini API key (not saved)</label><input className="input" type="password" value={draft.geminiApiKey ?? ''} onChange={(event) => setDraft({ ...draft, geminiApiKey: event.target.value })} autoComplete="off" /></div>
       <p className="text-xs text-slate-500">Create a key in Google AI Studio. It stays in memory only and is lost on reload. Direct browser API keys can be inspected by someone with access to this device. Use only your own key and monitor its quota.</p>
     </> : <>
