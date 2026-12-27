@@ -216,7 +216,7 @@ function distributeCount(total, chunks, index) {
   return base + (index < remainder ? 1 : 0);
 }
 
-export async function generateMCQs(settings, document, pages, count, clinicalCase, sourceOnly = true) {
+export async function generateMCQs(settings, document, pages, count, clinicalCase, sourceOnly = true, generation = {}) {
   const chunks = chunkSourcePages(pages);
   const output = [];
   for (let index = 0; index < chunks.length; index++) {
@@ -225,7 +225,9 @@ export async function generateMCQs(settings, document, pages, count, clinicalCas
     const chunkPages = chunks[index];
     const allowedPages = new Set(chunkPages.map((page) => page.pageNumber));
     const sourceRule = sourceOnly ? 'Use only facts explicitly supported by the supplied source.' : 'Use the supplied source as the main reference. Clearly label any additional standard medical context as additional context in the explanation.';
-    const prompt = `Generate exactly ${chunkCount} NEET-PG multiple-choice questions from the supplied source text.${clinicalCase ? ' Include clinical case vignettes where appropriate.' : ''}
+    const difficulty = generation.difficulty || 'mixed';
+    const examStyle = generation.examStyle || 'NEET-PG';
+    const prompt = `Generate exactly ${chunkCount} ${examStyle} multiple-choice questions from the supplied source text. Target difficulty: ${difficulty}.${clinicalCase ? ' Include clinical case vignettes where appropriate.' : ''}
 Return exactly {"items":[{"question":"...","options":["...","...","...","..."],"correctIndex":0,"explanation":"...","optionExplanations":["...","...","...","..."],"difficulty":"easy|moderate|difficult","sourcePage":1}]}.
 Use four options and one correct answer. ${sourceRule} sourcePage must be one of: ${[...allowedPages].join(', ')}.
 
