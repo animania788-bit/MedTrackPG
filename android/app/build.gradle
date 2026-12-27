@@ -44,6 +44,9 @@ android {
             versionNameSuffix "-test"
         }
         release {
+            // Keep the blocker build installable alongside the safe diagnostic app.
+            applicationIdSuffix ".blocker"
+            versionNameSuffix "-blocker"
             minifyEnabled false
             if (System.getenv("MEDTRACK_RELEASE_STORE_FILE") &&
                 System.getenv("MEDTRACK_RELEASE_STORE_PASSWORD") &&
