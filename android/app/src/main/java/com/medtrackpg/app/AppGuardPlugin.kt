@@ -327,21 +327,6 @@ class AppGuardPlugin : Plugin() {
         if (!restricted) return false
 
         val cal = Calendar.getInstance()
-        val dayOfWeek = ((cal.get(Calendar.DAY_OF_WEEK) + 5) % 7) + 1 // 1=Mon..7=Sun
-        val minuteOfDay = cal.get(Calendar.HOUR_OF_DAY) * 60 + cal.get(Calendar.MINUTE)
-        val schedules = db.scheduleDao().all().filter { it.enabled && (it.packageName == "*" || it.packageName == pkg) }
-        if (schedules.isEmpty()) return true // always-on restriction
-
-        for (s in schedules) {
-            val days = s.daysOfWeek.split(',').mapNotNull { it.trim().toIntOrNull() }
-            if (dayOfWeek !in days) continue
-            val inWindow = if (s.startMinute <= s.endMinute) {
-                minuteOfDay in s.startMinute..s.endMinute
-            } else {
-                minuteOfDay >= s.startMinute || minuteOfDay <= s.endMinute
-            }
-            if (inWindow) return true
-        }
-        return false
+        return schedules.any { it.isActiveAt(cal) }
     }
 }
