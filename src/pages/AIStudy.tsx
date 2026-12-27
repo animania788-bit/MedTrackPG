@@ -36,7 +36,7 @@ export default function AIStudy() {
       setMcqs(questions);
       setCards(flashcards);
       setResponses(savedResponses);
-      if (savedSettings) setAISettings({ ...DEFAULT_AI_SETTINGS, ...savedSettings, onlineApiKey: '' } as AISettings);
+      if (savedSettings) setAISettings({ ...DEFAULT_AI_SETTINGS, ...savedSettings, onlineApiKey: '', geminiApiKey: '' } as AISettings);
     }).catch((error) => {
       if (live) setMessage(error instanceof Error ? error.message : 'Could not load saved AI data.');
     });
@@ -136,7 +136,7 @@ export default function AIStudy() {
         settings={aiSettings}
         onClose={() => setShowSettings(false)}
         onStatus={(state) => setConnection(state)}
-        onSaved={(next) => { setAISettings(next); setConnection('not-tested'); setMessage(next.provider === 'online' ? 'Online provider saved. Its API key is held only until this page reloads; enter it again when needed.' : 'Local AI settings saved.'); }}
+        onSaved={(next) => { setAISettings(next); setConnection('not-tested'); setMessage(next.provider === 'online' || next.provider === 'gemini' ? 'Online provider settings saved. Its API key is held only until this page reloads; enter it again when needed.' : 'Local AI settings saved.'); }}
       />
     </div>
   );
@@ -158,10 +158,16 @@ function GeneratePanel({ documents, aiSettings, onGenerated, onMessage, onStatus
 
   const run = async () => {
     if (!selected && !query.trim()) return onMessage('Choose a source document or enter a topic/question for general AI generation.');
-    if (!aiSettings.endpointUrl && aiSettings.provider !== 'online') return onMessage('Open AI Settings and paste the local API base URL shown by the running runtime.');
+    if (aiSettings.provider === 'local' && !aiSettings.endpointUrl) return onMessage('Open AI Settings and paste the local API base URL shown by the running runtime.');
+    if (aiSettings.provider === 'gemini' && !aiSettings.geminiApiKey) return onMessage('Open AI Settings and enter your Gemini API key from Google AI Studio.');
     if (aiSettings.provider === 'online') {
       if (!aiSettings.onlineEndpointUrl || !aiSettings.onlineModel || !aiSettings.onlineApiKey) return onMessage('Complete the online endpoint, model and API key in AI Settings.');
       const consent = confirm('This request sends your prompt and, if selected, extracted medical-note text to the online AI provider you configured. Continue?');
+      if (!consent) return;
+    }
+    if (aiSettings.provider === 'gemini') {
+      if (!aiSettings.geminiApiKey || !aiSettings.geminiModel) return onMessage('Complete the Gemini model and API key in AI Settings.');
+      const consent = confirm('This request sends your prompt and selected extracted source text to Google Gemini. Continue?');
       if (!consent) return;
     }
     setBusy(true);
@@ -211,8 +217,8 @@ function GeneratePanel({ documents, aiSettings, onGenerated, onMessage, onStatus
     {kind === 'mcq' && <label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={clinical} onChange={(event) => setClinical(event.target.checked)} className="accent-teal-600" /> Include clinical case questions</label>}
     <label className="flex items-start gap-2 text-sm"><input type="checkbox" checked={sourceOnly} disabled={!selected} onChange={(event) => setSourceOnly(event.target.checked)} className="mt-1 accent-teal-600" /><span><strong>Source-only mode</strong><span className="block text-xs text-slate-500">Available only with a selected document. With no source selected, Qwen uses general model knowledge. AI output still needs medical verification.</span></span></label>
     {kind !== 'mcq' && kind !== 'anki' && <p className="text-xs text-slate-400">Enter a topic or question above to focus the response. The selected source text is still provided.</p>}
-    <button className="btn-primary w-full" disabled={busy} onClick={() => void run()}>{busy ? <><LoaderCircle className="animate-spin" size={16} /> Generating…</> : <><MessageSquareText size={16} /> Generate with {aiSettings.provider === 'online' ? 'online AI' : 'local Qwen'}</>}</button>
-    <p className="text-xs text-slate-400">Local mode sends the selected text only to the configured local server. Online mode always asks before sending any prompt or source text. With no source selected, enter a topic such as acute appendicitis.</p>
+    <button className="btn-primary w-full" disabled={busy} onClick={() => void run()}>{busy ? <><LoaderCircle className="animate-spin" size={16} /> Generating…</> : <><MessageSquareText size={16} /> Generate with {aiSettings.provider === 'online' ? 'online AI' : aiSettings.provider === 'gemini' ? 'Gemini' : 'local Qwen'}</>}</button>
+    <p className="text-xs text-slate-400">Local mode sends text only to your configured local server. Online and Gemini modes ask before sending prompt or source text. With no source selected, enter a topic such as acute appendicitis.</p>
   </section>;
 }
 
@@ -365,12 +371,16 @@ function AISettingsModal({ open, settings, onClose, onSaved, onStatus }: { open:
   if (!open) return null;
   return <Modal open={open} onClose={onClose} title="AI provider settings"><div className="space-y-3">
     <div className="card border-amber-200 bg-amber-50 p-3 text-sm text-amber-800 dark:border-amber-900 dark:bg-amber-950/30 dark:text-amber-200">Use the exact base URL and model name displayed by your running AI app. MedTrack does not guess the LM Player port. Local AI is the default.</div>
-    <div><label className="label">Provider</label><select className="input" value={draft.provider ?? 'local'} onChange={(event) => setDraft({ ...draft, provider: event.target.value as 'local' | 'online' })}><option value="local">Local Qwen</option><option value="online">Online AI (optional)</option></select></div>
+    <div><label className="label">Provider</label><select className="input" value={draft.provider ?? 'local'} onChange={(event) => setDraft({ ...draft, provider: event.target.value as 'local' | 'online' | 'gemini' })}><option value="local">Local Qwen</option><option value="online">OpenAI-compatible provider</option><option value="gemini">Google Gemini API</option></select></div>
     {(draft.provider ?? 'local') === 'local' ? <>
       <div><label className="label">Local API format</label><select className="input" value={draft.apiMode ?? 'openai'} onChange={(event) => setDraft({ ...draft, apiMode: event.target.value as 'openai' | 'ollama' })}><option value="openai">OpenAI-compatible</option><option value="ollama">Ollama native API</option></select></div>
       <div><label className="label">Local API base URL</label><input className="input" value={draft.endpointUrl} onChange={(event) => setDraft({ ...draft, endpointUrl: event.target.value })} placeholder="Paste the address shown in Local API settings" autoCapitalize="none" /></div>
       <div><label className="label">Exact model ID</label><input className="input" value={draft.model} onChange={(event) => setDraft({ ...draft, model: event.target.value })} placeholder="Copy model ID from the runtime" autoCapitalize="none" /></div>
       <div><label className="label">Optional local bearer token</label><input className="input" type="password" value={draft.authToken} onChange={(event) => setDraft({ ...draft, authToken: event.target.value })} autoComplete="off" /></div>
+    </> : draft.provider === 'gemini' ? <>
+      <div><label className="label">Gemini model ID</label><input className="input" value={draft.geminiModel ?? 'gemini-2.5-flash'} onChange={(event) => setDraft({ ...draft, geminiModel: event.target.value })} placeholder="gemini-2.5-flash" /></div>
+      <div><label className="label">Gemini API key (not saved)</label><input className="input" type="password" value={draft.geminiApiKey ?? ''} onChange={(event) => setDraft({ ...draft, geminiApiKey: event.target.value })} autoComplete="off" /></div>
+      <p className="text-xs text-slate-500">Create a key in Google AI Studio. It stays in memory only and is lost on reload. Direct browser API keys can be inspected by someone with access to this device. Use only your own key and monitor its quota.</p>
     </> : <>
       <div><label className="label">Online OpenAI-compatible endpoint</label><input className="input" value={draft.onlineEndpointUrl ?? ''} onChange={(event) => setDraft({ ...draft, onlineEndpointUrl: event.target.value })} placeholder="Provider API base URL" autoCapitalize="none" /></div>
       <div><label className="label">Online model ID</label><input className="input" value={draft.onlineModel ?? ''} onChange={(event) => setDraft({ ...draft, onlineModel: event.target.value })} /></div>
@@ -380,7 +390,7 @@ function AISettingsModal({ open, settings, onClose, onSaved, onStatus }: { open:
     {status && <p className="rounded-lg bg-slate-50 p-3 text-sm text-slate-600 dark:bg-slate-800 dark:text-slate-300">{status}</p>}
     <button className="btn-secondary w-full" onClick={async () => { setStatus('Testing API…'); onStatus('not-tested'); try { const result = await testQwenConnection(draft); setStatus(`Connected. Models reported: ${result}`); onStatus('connected'); } catch (error) { const reason = error instanceof Error ? error.message : 'Could not connect.'; setStatus(reason); onStatus('disconnected'); } }}>Test connection</button>
     <button className="btn-primary w-full" onClick={async () => {
-      const safeToPersist: AISettings = { ...draft, onlineApiKey: '' };
+      const safeToPersist: AISettings = { ...draft, onlineApiKey: '', geminiApiKey: '' };
       await put('aiSettings', safeToPersist);
       onSaved(draft);
       onClose();
