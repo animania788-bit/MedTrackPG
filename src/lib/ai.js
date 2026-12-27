@@ -34,6 +34,10 @@ function apiRoot(active) {
   const root = cleanEndpoint(active.endpointUrl);
   if (!root) return '';
   if (active.apiMode === 'ollama') return root.replace(/\/v1$/i, '');
+  // Online providers may use different version paths (Gemini uses /v1beta,
+  // Groq and many OpenAI-compatible services use /openai/v1 or /v1).
+  // Treat the online endpoint as the exact API base URL supplied by the user.
+  if (active.provider === 'online') return root;
   return /\/v1$/i.test(root) ? root : `${root}/v1`;
 }
 
