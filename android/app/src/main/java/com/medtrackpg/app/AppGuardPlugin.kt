@@ -87,7 +87,7 @@ class AppGuardPlugin : Plugin() {
     }
 
     private fun isAccessibilityServiceEnabled(): Boolean {
-        val expected = "$packageName/${BlockingAccessibilityService::class.java.canonicalName}"
+        val expected = "${context.packageName}/${BlockingAccessibilityService::class.java.canonicalName}"
         val enabled = Settings.Secure.getString(
             context.contentResolver,
             Settings.Secure.ENABLED_ACCESSIBILITY_SERVICES,
