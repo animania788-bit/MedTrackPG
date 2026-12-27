@@ -55,7 +55,7 @@ class BlockingAccessibilityService : AccessibilityService() {
         serviceScope.launch {
             val restricted = enforceable(pkg)
             withContext(Dispatchers.Main) {
-                if (restricted) {
+                if (restricted == true) {
                     if (pkg != lastBlockedPackage) {
                         lastBlockedPackage = pkg
                         showBlockingScreen(pkg)
