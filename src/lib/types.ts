@@ -209,6 +209,7 @@ export interface QuestionBankItem {
   options: string[];
   correctIndex: number;
   explanation: string;
+  optionExplanations?: string[];
   subjectId?: string | null;
   topicId?: string | null;
   examYear?: number | null;
