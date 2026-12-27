@@ -41,10 +41,27 @@ async function extractPdfPagesWithOcr(
     for (let pageNumber = 1; pageNumber <= maxPage; pageNumber++) {
       const page = await pdf.getPage(pageNumber);
       const content = await page.getTextContent();
-      let text = content.items.map((i) => {
-        if (!('str' in i)) return '';
-        return i.str + (('hasEOL' in i && i.hasEOL) ? '\n' : ' ');
-      }).join('').replace(/[ \t]+\n/g, '\n').replace(/\n{3,}/g, '\n\n').trim();
+      // PDF.js often returns each visual line as several text fragments and does
+      // not reliably set hasEOL. Rebuild lines using their baseline Y coordinate
+      // so numbered questions and the separate solution headings remain parseable.
+      const textItems = content.items.filter((item): item is typeof item & { str: string; transform: number[] } =>
+        'str' in item && typeof item.str === 'string' && 'transform' in item && Array.isArray(item.transform)
+      );
+      const lineGroups: { y: number; x: number; parts: string[] }[] = [];
+      for (const item of textItems) {
+        const y = Math.round(item.transform[5] * 2) / 2;
+        const x = item.transform[4] ?? 0;
+        let group = lineGroups.find((candidate) => Math.abs(candidate.y - y) <= 2);
+        if (!group) {
+          group = { y, x, parts: [] };
+          lineGroups.push(group);
+        }
+        group.parts.push(item.str);
+      }
+      lineGroups.sort((a, b) => b.y - a.y);
+      let text = lineGroups.map((group) => group.parts.join(' ').replace(/\\s+/g, ' ').trim())
+        .filter(Boolean).join('\\n')
+        .replace(/[ \\t]+\\n/g, '\\n').replace(/\\n{3,}/g, '\\n\\n').trim();
       let ocr = false;
       if (!text && useOcr) {
         try {
