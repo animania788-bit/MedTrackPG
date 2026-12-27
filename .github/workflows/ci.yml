@@ -2,7 +2,7 @@ name: MedTrackPG CI
 
 on:
   pull_request:
-    branches: [medtrackpg-repairs, medtrackpg-repairs-audit-fixes, medtrackpg-questionbank-workflow]
+    branches: [medtrackpg-repairs, medtrackpg-repairs-audit-fixes, medtrackpg-questionbank-workflow, medtrackpg-full-blocker-and-pdf-fix]
   push:
     branches: [medtrackpg-repairs, medtrackpg-repairs-audit-fixes, medtrackpg-questionbank-workflow]
 
