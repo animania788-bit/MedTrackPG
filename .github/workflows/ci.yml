@@ -2,9 +2,9 @@ name: MedTrackPG CI
 
 on:
   pull_request:
-    branches: [medtrackpg-repairs]
+    branches: [medtrackpg-repairs, medtrackpg-repairs-audit-fixes, medtrackpg-questionbank-workflow]
   push:
-    branches: [medtrackpg-repairs, medtrackpg-repairs-audit-fixes]
+    branches: [medtrackpg-repairs, medtrackpg-repairs-audit-fixes, medtrackpg-questionbank-workflow]
 
 permissions:
   contents: read
@@ -20,6 +20,7 @@ jobs:
           node-version: 24
           cache: npm
       - run: npm ci
+      - run: npm test
       - run: npm run typecheck
       - run: npm run build
       - run: npm run lint
@@ -47,6 +48,19 @@ jobs:
       - run: npm ci
       - run: npm run build
       - run: npx cap sync android
+      - name: Verify debug APK excludes sensitive app-blocker permissions
+        working-directory: android
+        run: |
+          ./gradlew processDebugMainManifest --no-daemon
+          MANIFEST="app/build/intermediates/merged_manifest/debug/processDebugMainManifest/AndroidManifest.xml"
+          if [ ! -f "$MANIFEST" ]; then
+            MANIFEST=$(find app/build/intermediates -path '*merged_manifest*debug*' -name AndroidManifest.xml | head -n 1)
+          fi
+          test -n "$MANIFEST" && test -f "$MANIFEST"
+          if grep -Eq 'android.permission.(QUERY_ALL_PACKAGES|PACKAGE_USAGE_STATS|RECEIVE_BOOT_COMPLETED)|BlockingAccessibilityService|BootCompletedReceiver' "$MANIFEST"; then
+            echo "Sensitive app-blocker components remain in debug manifest"
+            exit 1
+          fi
       - name: Run native unit tests
         working-directory: android
         run: ./gradlew testDebugUnitTest --no-daemon

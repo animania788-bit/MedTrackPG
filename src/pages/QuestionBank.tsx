@@ -47,6 +47,8 @@ export default function QuestionBank() {
   const [selectedAnswers, setSelectedAnswers] = useState<Record<string, number | null>>({});
   const [submittedAnswers, setSubmittedAnswers] = useState<Record<string, boolean>>({});
   const [savingAttempts, setSavingAttempts] = useState<Record<string, boolean>>({});
+  const [selectedIds, setSelectedIds] = useState<string[]>([]);
+  const [filterDocument, setFilterDocument] = useState('all');
 
   const fileRef = useRef<HTMLInputElement>(null);
 
@@ -68,14 +70,15 @@ export default function QuestionBank() {
   }, [refresh]);
 
   const filtered = useMemo(() => {
-    let list = questions ?? [];
+    let list = [...(questions ?? [])];
     const q = search.trim().toLowerCase();
     if (q) list = list.filter((item) => item.question.toLowerCase().includes(q) || item.options.some((o) => o.toLowerCase().includes(q)));
     if (filterSubject !== 'all') list = list.filter((item) => item.subjectId === filterSubject);
     if (filterSource !== 'all') list = list.filter((item) => item.source === filterSource);
     if (filterFlagged) list = list.filter((item) => item.needsVerification);
+    if (filterDocument !== 'all') list = list.filter((item) => (item.sourceDocumentId || item.sourceDocumentName || '') === filterDocument);
     return list.sort((a, b) => b.createdAt - a.createdAt);
-  }, [questions, search, filterSubject, filterSource, filterFlagged]);
+  }, [questions, search, filterSubject, filterSource, filterFlagged, filterDocument]);
 
   const handleFile = async (file: File) => {
     setImporting(true);
@@ -212,6 +215,25 @@ export default function QuestionBank() {
   const remove = async (item: QuestionBankItem) => {
     if (!window.confirm('Delete this question from the bank?')) return;
     await deleteQuestion(item.id);
+    setSelectedIds((prev) => prev.filter((id) => id !== item.id));
+    await refresh();
+  };
+
+  const toggleSelected = (id: string) => setSelectedIds((prev) => prev.includes(id) ? prev.filter((value) => value !== id) : [...prev, id]);
+  const deleteSelected = async () => {
+    const targets = (questions ?? []).filter((item) => selectedIds.includes(item.id));
+    if (!targets.length || !window.confirm(`Permanently delete ${targets.length} selected MCQs? This cannot be undone.`)) return;
+    for (const item of targets) await deleteQuestion(item.id);
+    setSelectedIds([]);
+    await refresh();
+  };
+  const deleteAllQuestions = async () => {
+    const targets = filterDocument === 'all' ? (questions ?? []) : (questions ?? []).filter((item) => (item.sourceDocumentId || item.sourceDocumentName || '') === filterDocument);
+    const selectedSourceName = (questions ?? []).find((item) => (item.sourceDocumentId || item.sourceDocumentName || '') === filterDocument)?.sourceDocumentName || filterDocument;
+    const label = filterDocument === 'all' ? 'the entire Question Bank' : `all MCQs imported from ${selectedSourceName}`;
+    if (!targets.length || !window.confirm(`Delete ${targets.length} questions from ${label}? This cannot be undone. Your PDFs and other study data will remain.`)) return;
+    for (const item of targets) await deleteQuestion(item.id);
+    setSelectedIds([]);
     await refresh();
   };
 
@@ -307,7 +329,19 @@ export default function QuestionBank() {
           >
             <AlertTriangle size={14} className="inline" /> Flagged
           </button>
+          <select className="input max-w-[220px] flex-1 text-sm" value={filterDocument} onChange={(e) => setFilterDocument(e.target.value)}>
+            <option value="all">All PDF sources</option>
+            {[...new Map(questions.filter((q) => q.sourceDocumentName).map((q) => [q.sourceDocumentId || q.sourceDocumentName!, { id: q.sourceDocumentId || q.sourceDocumentName!, name: q.sourceDocumentName! }])).values()].sort((a, b) => a.name.localeCompare(b.name)).map((source) => <option key={source.id} value={source.id}>{source.name} ({questions.filter((q) => (q.sourceDocumentId || q.sourceDocumentName || '') === source.id).length})</option>)}
+          </select>
         </div>
+      </section>
+
+      {/* Bulk question management */}
+      <section className="card flex flex-wrap items-center gap-2 p-3">
+        <button className="btn-secondary text-xs" onClick={() => setSelectedIds(filtered.map((q) => q.id))}>Select all filtered ({filtered.length})</button>
+        <button className="btn-secondary text-xs" onClick={() => setSelectedIds([])}>Clear selection</button>
+        <button className="btn-primary text-xs" disabled={!selectedIds.length} onClick={() => void deleteSelected()}><Trash2 size={14} className="inline" /> Delete selected ({selectedIds.length})</button>
+        <button className="btn-secondary text-xs text-rose-600" disabled={!questions.length} onClick={() => void deleteAllQuestions()}>{filterDocument === 'all' ? 'Delete all MCQs' : 'Delete all from this PDF'}</button>
       </section>
 
       {/* Questions */}
@@ -322,8 +356,9 @@ export default function QuestionBank() {
           filtered.slice(0, 100).map((item) => {
             const subject = subjects.find((s) => s.id === item.subjectId);
             return (
-              <div key={item.id} className="card space-y-2 p-4">
+              <div key={item.id} className={`card space-y-2 p-4 ${selectedIds.includes(item.id) ? 'ring-2 ring-teal-500' : ''}`}>
                 <div className="flex items-start justify-between gap-2">
+                  <label className="flex items-center gap-2 text-xs text-slate-500"><input type="checkbox" checked={selectedIds.includes(item.id)} onChange={() => toggleSelected(item.id)} /> Select</label>
                   <div className="flex flex-wrap items-center gap-1.5">
                     <span className={`chip text-[10px] font-bold ${SOURCE_META[item.source].chip}`}>
                       {SOURCE_META[item.source].label}

@@ -38,6 +38,11 @@ android {
     }
 
     buildTypes {
+        debug {
+            // Install alongside the existing production/diagnostic app without replacing it.
+            applicationIdSuffix ".test"
+            versionNameSuffix "-test"
+        }
         release {
             minifyEnabled false
             if (System.getenv("MEDTRACK_RELEASE_STORE_FILE") &&

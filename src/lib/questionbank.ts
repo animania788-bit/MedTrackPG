@@ -1,5 +1,6 @@
 import { uid, type MCQDifficulty, type QuestionBankItem, type QuestionSource } from './types';
 import * as db from './db';
+import { parseEndSolutions } from './solution-parser.js';
 
 export interface ImportSummary {
   imported: number;
@@ -40,10 +41,35 @@ async function extractPdfPagesWithOcr(
     for (let pageNumber = 1; pageNumber <= maxPage; pageNumber++) {
       const page = await pdf.getPage(pageNumber);
       const content = await page.getTextContent();
-      let text = content.items.map((i) => {
-        if (!('str' in i)) return '';
-        return i.str + (('hasEOL' in i && i.hasEOL) ? '\n' : ' ');
-      }).join('').replace(/[ \t]+\n/g, '\n').replace(/\n{3,}/g, '\n\n').trim();
+      // PDF.js often returns each visual line as several text fragments and does
+      // not reliably set hasEOL. Rebuild lines using their baseline Y coordinate
+      // so numbered questions and the separate solution headings remain parseable.
+      const textItems = content.items.filter((item): item is typeof item & { str: string; transform: number[] } =>
+        'str' in item && typeof item.str === 'string' && 'transform' in item && Array.isArray(item.transform)
+      );
+      const lineGroups: { y: number; x: number; parts: { x: number; text: string }[] }[] = [];
+      for (const item of textItems) {
+        const y = Math.round(item.transform[5] * 2) / 2;
+        const x = item.transform[4] ?? 0;
+        let group = lineGroups.find((candidate) => Math.abs(candidate.y - y) <= 2);
+        if (!group) {
+          group = { y, x, parts: [] };
+          lineGroups.push(group);
+        }
+        group.parts.push({ x, text: item.str });
+      }
+      lineGroups.sort((a, b) => b.y - a.y);
+      let text = lineGroups.map((group) => group.parts
+        .sort((left, right) => left.x - right.x)
+        .map((part) => part.text)
+        .join(' ')
+        .replace(/\s+/g, ' ')
+        .trim())
+        .filter(Boolean)
+        .join('\n')
+        .replace(/[ \t]+\n/g, '\n')
+        .replace(/\n{3,}/g, '\n\n')
+        .trim();
       let ocr = false;
       if (!text && useOcr) {
         try {
@@ -98,11 +124,14 @@ export interface ParsedQuestion {
   answerLineFound: boolean;
   examYear: number | null;
   source: QuestionSource;
+  questionNumber: number | null;
 }
 
 function parseQuestionBlock(block: string, source: QuestionSource): ParsedQuestion | null {
   const lines = block.split('\n').map((line) => line.trim()).filter(Boolean);
   if (!lines.length) return null;
+  const numberMatch = lines[0].match(/^\s*(?:Q(?:uestion)?\s*)?(\d+)\s*[.):]/i);
+  const questionNumber = numberMatch ? Number(numberMatch[1]) : null;
 
   const questionParts: string[] = [];
   const options: string[] = [];
@@ -194,8 +223,10 @@ function parseQuestionBlock(block: string, source: QuestionSource): ParsedQuesti
     answerLineFound,
     examYear,
     source,
+    questionNumber,
   };
 }
+
 
 // ---------- Duplicate detection ----------
 
@@ -212,20 +243,41 @@ export async function importFromPdf(
   options: { useOcr: boolean; subjectId?: string | null },
 ): Promise<ImportSummary> {
   const { pages } = await extractPdfPagesWithOcr(file, options.useOcr);
+  const fullText = pages.map((page) => page.text).join('\n\n');
+  const solutions = parseEndSolutions(fullText);
   const all = pages.map((p) => ({ ...p, parsed: parseQuestionsFromText(p.text, source) }));
-  const parsed = all.flatMap((p) => p.parsed.map((q) => ({ ...q, pageNumber: p.pageNumber, ocr: p.ocr })));
+  const rawQuestions = all.flatMap((p) => p.parsed.map((q) => ({ ...q, pageNumber: p.pageNumber, ocr: p.ocr })));
+  const numberCounts = new Map<number, number>();
+  for (const q of rawQuestions) if (q.questionNumber != null) numberCounts.set(q.questionNumber, (numberCounts.get(q.questionNumber) ?? 0) + 1);
+  const parsed = rawQuestions.map((q) => {
+    // Number-only matching is safe only when that question number is unique in this PDF.
+    const solution = q.questionNumber != null && numberCounts.get(q.questionNumber) === 1 ? solutions.get(q.questionNumber) : undefined;
+    return { ...q, correctIndex: q.answerLineFound ? q.correctIndex : solution?.correctIndex ?? q.correctIndex,
+      explanation: q.explanation || solution?.explanation || '',
+      answerLineFound: q.answerLineFound || Boolean(solution), solutionMatched: Boolean(solution) };
+  });
 
-  const existing = new Set((await db.getAll('questionBank')).map((q) => q.fingerprint));
+  const importDocumentId = uid();
+  const existingItems = await db.getAll('questionBank');
+  const existing = new Map(existingItems.map((q) => [q.fingerprint, q]));
   const summary: ImportSummary = { imported: 0, duplicates: 0, flagged: 0, errors: [] };
 
   for (const q of parsed) {
     const fp = fingerprintQuestion(q.question, q.options);
-    if (existing.has(fp)) {
+    const prior = existing.get(fp);
+    if (prior) {
       summary.duplicates++;
+      // Enrich an existing unverified question only when it has no answer or explanation.
+      // Never overwrite manually verified or already answered content.
+      if (!prior.verified && prior.correctIndex < 0 && q.correctIndex >= 0) {
+        await db.put('questionBank', { ...prior, correctIndex: q.correctIndex, explanation: prior.explanation || q.explanation,
+          needsVerification: true, verified: false });
+      } else if (!prior.verified && !prior.explanation && q.explanation) {
+        await db.put('questionBank', { ...prior, explanation: q.explanation, needsVerification: true, verified: false });
+      }
       continue;
     }
-    existing.add(fp);
-    const flagged = q.ocr || !q.answerLineFound;
+    const flagged = q.ocr || !q.answerLineFound || q.solutionMatched;
     if (flagged) summary.flagged++;
     const item: QuestionBankItem = {
       id: uid(),
@@ -237,6 +289,7 @@ export async function importFromPdf(
       subjectId: options.subjectId ?? null,
       examYear: q.examYear,
       difficulty: 'moderate',
+      sourceDocumentId: importDocumentId,
       sourceDocumentName: file.name,
       sourcePage: q.pageNumber,
       ocrUsed: q.ocr,
@@ -248,6 +301,7 @@ export async function importFromPdf(
       correctCount: 0,
       createdAt: Date.now(),
     };
+    existing.set(fp, item);
     await db.put('questionBank', item);
     summary.imported++;
   }

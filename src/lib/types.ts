@@ -161,7 +161,7 @@ export interface GeneratedFlashcard {
   createdAt: number;
 }
 
-export type AIProvider = 'local' | 'online';
+export type AIProvider = 'local' | 'online' | 'gemini';
 
 export interface AISettings {
   id: 'ai';
@@ -173,6 +173,8 @@ export interface AISettings {
   onlineEndpointUrl?: string;
   onlineModel?: string;
   onlineApiKey?: string;
+  geminiApiKey?: string;
+  geminiModel?: string;
 }
 
 export interface Alarm {
@@ -207,6 +209,7 @@ export interface QuestionBankItem {
   options: string[];
   correctIndex: number;
   explanation: string;
+  optionExplanations?: string[];
   subjectId?: string | null;
   topicId?: string | null;
   examYear?: number | null;

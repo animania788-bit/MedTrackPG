@@ -13,16 +13,18 @@ export const DEFAULT_AI_SETTINGS = {
   onlineEndpointUrl: AI_CONFIG.online.endpointUrl,
   onlineModel: AI_CONFIG.online.model,
   onlineApiKey: '',
+  geminiApiKey: '',
+  geminiModel: 'gemini-3.5-flash-lite',
 };
 
 function providerSettings(settings) {
   const provider = settings.provider || 'local';
   return {
     provider,
-    apiMode: provider === 'local' ? (settings.apiMode || 'openai') : 'openai',
+    apiMode: provider === 'local' ? (settings.apiMode || 'openai') : provider === 'gemini' ? 'gemini' : 'openai',
     endpointUrl: provider === 'local' ? settings.endpointUrl || AI_CONFIG.local.endpointUrl : settings.onlineEndpointUrl || AI_CONFIG.online.endpointUrl,
-    model: provider === 'local' ? settings.model || AI_CONFIG.local.model : settings.onlineModel || AI_CONFIG.online.model,
-    token: provider === 'local' ? settings.authToken : settings.onlineApiKey,
+    model: provider === 'local' ? settings.model || AI_CONFIG.local.model : provider === 'gemini' ? settings.geminiModel || 'gemini-3.5-flash-lite' : settings.onlineModel || AI_CONFIG.online.model,
+    token: provider === 'local' ? settings.authToken : provider === 'gemini' ? settings.geminiApiKey : settings.onlineApiKey,
   };
 }
 
@@ -58,6 +60,16 @@ function connectionError(error) {
 
 export async function testAIConnection(settings) {
   const active = providerSettings(settings);
+  if (active.provider === 'gemini') {
+    if (!active.token) throw new Error('Enter your Gemini API key from Google AI Studio.');
+    try {
+      const response = await fetchWithTimeout('https://generativelanguage.googleapis.com/v1beta/models?pageSize=100', { headers: { 'x-goog-api-key': active.token } }, 20000);
+      if (!response.ok) throw new Error(`Gemini API returned HTTP ${response.status}.`);
+      const data = await response.json();
+      const models = (data.models || []).filter((model) => (model.supportedGenerationMethods || []).includes('generateContent')).map((model) => String(model.name || '').replace(/^models\//, ''));
+      return models.length ? models.join(', ') : 'Connected; Google did not return a text-generation model list.';
+    } catch (error) { throw connectionError(error); }
+  }
   const root = apiRoot(active);
   if (!root) {
     throw new Error('Copy the API base URL from the selected AI runtime settings first.');
@@ -83,10 +95,20 @@ export async function testQwenConnection(settings) {
 export async function requestAIJSON(settings, prompt) {
   const active = providerSettings(settings);
   const root = apiRoot(active);
-  if (!root || !active.model) throw new Error('Configure the API base URL and exact model ID first.');
+  if (active.provider === 'gemini' && (!active.token || !active.model)) throw new Error('Configure your Gemini API key and model first.');
+  if (active.provider !== 'gemini' && (!root || !active.model)) throw new Error('Configure the API base URL and exact model ID first.');
   let response;
   try {
-    if (active.apiMode === 'ollama') {
+    if (active.provider === 'gemini') {
+      response = await fetchWithTimeout(`https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(active.model)}:generateContent`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', 'x-goog-api-key': active.token },
+        body: JSON.stringify({
+          contents: [{ role: 'user', parts: [{ text: `You are a careful MBBS and NEET-PG medical study assistant. Use only supplied source text when requested. Return valid JSON only, with no markdown fences.\n\n${prompt}` }] }],
+          generationConfig: { temperature: 0.2, responseMimeType: 'application/json', maxOutputTokens: 8192 },
+        }),
+      }, 300000);
+    } else if (active.apiMode === 'ollama') {
       response = await fetchWithTimeout(`${root}/api/chat`, {
         method: 'POST',
         headers: requestHeaders(active.token),
@@ -125,9 +147,11 @@ export async function requestAIJSON(settings, prompt) {
     throw new Error(`AI server returned HTTP ${response.status}${detail ? `: ${detail.slice(0, 240)}` : ''}.`);
   }
   const data = await response.json();
-  const content = active.apiMode === 'ollama'
-    ? data.message?.content
-    : data.choices?.[0]?.message?.content;
+  const content = active.provider === 'gemini'
+    ? data.candidates?.[0]?.content?.parts?.map((part) => part.text || '').join('')
+    : active.apiMode === 'ollama'
+      ? data.message?.content
+      : data.choices?.[0]?.message?.content;
   if (!content) throw new Error('The AI returned no message content. Check the selected model and API mode.');
   const raw = String(content).trim();
   let cleaned = '';
@@ -169,7 +193,7 @@ export async function requestAIJSON(settings, prompt) {
     if (!cleaned) throw new Error('No JSON object found');
     JSON.parse(cleaned);
   } catch {
-    throw new Error('Qwen did not return a complete valid JSON object. Try fewer questions or a model with instruction-following support.');
+    throw new Error('The AI did not return a complete valid JSON object. Try fewer questions or another instruction-following model.');
   }
   return cleaned;
 }
@@ -216,7 +240,7 @@ function distributeCount(total, chunks, index) {
   return base + (index < remainder ? 1 : 0);
 }
 
-export async function generateMCQs(settings, document, pages, count, clinicalCase, sourceOnly = true) {
+export async function generateMCQs(settings, document, pages, count, clinicalCase, sourceOnly = true, generation = {}) {
   const chunks = chunkSourcePages(pages);
   const output = [];
   for (let index = 0; index < chunks.length; index++) {
@@ -225,7 +249,9 @@ export async function generateMCQs(settings, document, pages, count, clinicalCas
     const chunkPages = chunks[index];
     const allowedPages = new Set(chunkPages.map((page) => page.pageNumber));
     const sourceRule = sourceOnly ? 'Use only facts explicitly supported by the supplied source.' : 'Use the supplied source as the main reference. Clearly label any additional standard medical context as additional context in the explanation.';
-    const prompt = `Generate exactly ${chunkCount} NEET-PG multiple-choice questions from the supplied source text.${clinicalCase ? ' Include clinical case vignettes where appropriate.' : ''}
+    const difficulty = generation.difficulty || 'mixed';
+    const examStyle = generation.examStyle || 'NEET-PG';
+    const prompt = `Generate exactly ${chunkCount} ${examStyle} multiple-choice questions from the supplied source text. Target difficulty: ${difficulty}.${clinicalCase ? ' Include clinical case vignettes where appropriate.' : ''}
 Return exactly {"items":[{"question":"...","options":["...","...","...","..."],"correctIndex":0,"explanation":"...","optionExplanations":["...","...","...","..."],"difficulty":"easy|moderate|difficult","sourcePage":1}]}.
 Use four options and one correct answer. ${sourceRule} sourcePage must be one of: ${[...allowedPages].join(', ')}.
 
