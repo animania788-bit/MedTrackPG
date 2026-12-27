@@ -4,7 +4,8 @@ import { getAISettings, getAll, getRecord, put, putMany, remove as dbRemove } fr
 import { DEFAULT_AI_SETTINGS as JS_DEFAULTS, generateAssistantResponse, generateFlashcards, generateGeneralFlashcards, generateGeneralMCQs, generateGeneralResponse, generateMCQs, selectRelevantPages, testQwenConnection } from '@/lib/ai.js';
 import { extractPdfPages, extractTextFilePages } from '@/lib/pdf';
 import { Modal, SectionTitle } from '@/components/ui';
-import { uid } from '@/lib/types';
+import { uid, type QuestionBankItem } from '@/lib/types';
+import { fingerprintQuestion } from '@/lib/questionbank';
 import { downloadCSV, parseCSV } from '@/lib/csv';
 import type { AISettings, GeneratedFlashcard, GeneratedMCQ, GeneratedResponse, StudyDocument } from '@/lib/types';
 
@@ -275,6 +276,22 @@ function ResultsPanel({ mcqs, cards, responses, onChanged }: { mcqs: GeneratedMC
 }
 
 function McqCard({ mcq, onChanged }: { mcq: GeneratedMCQ; onChanged: () => Promise<void> }) {
+  const [bankMessage, setBankMessage] = useState('');
+  const addToQuestionBank = async () => {
+    const fingerprint = fingerprintQuestion(mcq.question, mcq.options);
+    const existing = await getAll('questionBank');
+    if (existing.some((item) => item.fingerprint === fingerprint)) { setBankMessage('Already exists in Question Bank.'); return; }
+    const item: QuestionBankItem = {
+      id: uid(), source: 'ai', question: mcq.question, options: mcq.options,
+      correctIndex: mcq.correctIndex, explanation: mcq.explanation, subjectId: null,
+      examYear: null, difficulty: mcq.difficulty, sourceDocumentId: mcq.sourceDocumentId,
+      sourceDocumentName: mcq.sourceDocumentName, sourcePage: mcq.sourcePage,
+      needsVerification: true, verified: false, tags: [], fingerprint,
+      attemptCount: 0, correctCount: 0, createdAt: Date.now(),
+    };
+    await put('questionBank', item);
+    setBankMessage('Added to Question Bank — answer needs verification.');
+  };
   const [editing, setEditing] = useState(false);
   const [draft, setDraft] = useState(mcq);
   const [choice, setChoice] = useState<number | null>(null);
