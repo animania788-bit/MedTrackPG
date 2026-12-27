@@ -47,7 +47,7 @@ async function extractPdfPagesWithOcr(
       const textItems = content.items.filter((item): item is typeof item & { str: string; transform: number[] } =>
         'str' in item && typeof item.str === 'string' && 'transform' in item && Array.isArray(item.transform)
       );
-      const lineGroups: { y: number; x: number; parts: string[] }[] = [];
+      const lineGroups: { y: number; x: number; parts: { x: number; text: string }[] }[] = [];
       for (const item of textItems) {
         const y = Math.round(item.transform[5] * 2) / 2;
         const x = item.transform[4] ?? 0;
@@ -56,7 +56,7 @@ async function extractPdfPagesWithOcr(
           group = { y, x, parts: [] };
           lineGroups.push(group);
         }
-        group.parts.push(item.str);
+        group.parts.push({ x, text: item.str });
       }
       lineGroups.sort((a, b) => b.y - a.y);
       let text = lineGroups.map((group) => group.parts.join(' ').replace(/\\s+/g, ' ').trim())
