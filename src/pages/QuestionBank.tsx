@@ -229,7 +229,7 @@ export default function QuestionBank() {
   };
   const deleteAllQuestions = async () => {
     const targets = filterDocument === 'all' ? (questions ?? []) : (questions ?? []).filter((item) => (item.sourceDocumentId || item.sourceDocumentName || '') === filterDocument);
-    const selectedSourceName = questions.find((item) => (item.sourceDocumentId || item.sourceDocumentName || '') === filterDocument)?.sourceDocumentName || filterDocument;
+    const selectedSourceName = (questions ?? []).find((item) => (item.sourceDocumentId || item.sourceDocumentName || '') === filterDocument)?.sourceDocumentName || filterDocument;
     const label = filterDocument === 'all' ? 'the entire Question Bank' : `all MCQs imported from ${selectedSourceName}`;
     if (!targets.length || !window.confirm(`Delete ${targets.length} questions from ${label}? This cannot be undone. Your PDFs and other study data will remain.`)) return;
     for (const item of targets) await deleteQuestion(item.id);
