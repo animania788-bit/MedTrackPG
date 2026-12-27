@@ -59,9 +59,17 @@ async function extractPdfPagesWithOcr(
         group.parts.push({ x, text: item.str });
       }
       lineGroups.sort((a, b) => b.y - a.y);
-      let text = lineGroups.map((group) => group.parts.join(' ').replace(/\\s+/g, ' ').trim())
-        .filter(Boolean).join('\\n')
-        .replace(/[ \\t]+\\n/g, '\\n').replace(/\\n{3,}/g, '\\n\\n').trim();
+      let text = lineGroups.map((group) => group.parts
+        .sort((left, right) => left.x - right.x)
+        .map((part) => part.text)
+        .join(' ')
+        .replace(/\s+/g, ' ')
+        .trim())
+        .filter(Boolean)
+        .join('\n')
+        .replace(/[ \t]+\n/g, '\n')
+        .replace(/\n{3,}/g, '\n\n')
+        .trim();
       let ocr = false;
       if (!text && useOcr) {
         try {
