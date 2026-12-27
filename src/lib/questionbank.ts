@@ -212,12 +212,12 @@ function parseEndSolutions(text: string): Map<number, { correctIndex: number; ex
     const start = starts[i].index ?? 0;
     const end = i + 1 < starts.length ? (starts[i + 1].index ?? normalized.length) : normalized.length;
     const block = normalized.slice(start, end);
-    const answer = block.match(/(?:Correct\s+Answer|Answer)\s*[:\-]?\s*(?:\(?([A-D])\)?\s*[).:\-]?|([1-4])\s*[).:\-]?)/i);
+    const answer = block.match(/(?:Correct\s+Answer|Answer)\s*[:-]?\s*(?:\(?([A-D])\)?\s*[).:-]?|([1-4])\s*[).:-]?)/i);
     if (!answer) continue;
     const letter = (answer[1] || String.fromCharCode(64 + Number(answer[2]))).toUpperCase();
     const correctIndex = 'ABCD'.indexOf(letter);
     if (correctIndex < 0) continue;
-    const explanationMatch = block.match(/Explanation\s*[:\-]?\s*([\s\S]*)/i);
+    const explanationMatch = block.match(/Explanation\s*[:-]?\s*([\s\S]*)/i);
     const explanation = explanationMatch?.[1]?.trim().replace(/\s+/g, ' ') ?? '';
     candidates.set(number, { correctIndex, explanation });
   }
