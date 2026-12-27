@@ -86,6 +86,8 @@ class BlockingAccessibilityService : AccessibilityService() {
      * allowances, emergency override). Excludes MedTrack itself and the
      * essential system packages (dialer, settings, launcher) from blocking.
      */
+    private fun isEssentialPackage(pkg: String): Boolean = ESSENTIAL_PACKAGES.any { pkg.startsWith(it) }
+
     private fun enforceable(pkg: String): Boolean? {
         if (pkg == packageName) return null
         if (isEssentialPackage(pkg)) return null
@@ -145,5 +147,17 @@ class BlockingAccessibilityService : AccessibilityService() {
         @Volatile var instance: BlockingAccessibilityService? = null
             private set
 
+        // Keep critical system functions accessible even during strict focus mode.
+        private val ESSENTIAL_PACKAGES = listOf(
+            "com.android.server.telecom",
+            "com.android.dialer",
+            "com.android.contacts",
+            "com.android.settings",
+            "com.android.launcher",
+            "com.google.android.dialer",
+            "com.google.android.contacts",
+            "com.google.android.gms",
+            "com.android.systemui",
+        )
     }
 }
