@@ -246,6 +246,7 @@ export async function importFromPdf(
       answerLineFound: q.answerLineFound || Boolean(solution), pageNumber: p.pageNumber, ocr: p.ocr };
   }));
 
+  const importDocumentId = uid();
   const existingItems = await db.getAll('questionBank');
   const existing = new Map(existingItems.map((q) => [q.fingerprint, q]));
   const summary: ImportSummary = { imported: 0, duplicates: 0, flagged: 0, errors: [] };
@@ -278,6 +279,7 @@ export async function importFromPdf(
       subjectId: options.subjectId ?? null,
       examYear: q.examYear,
       difficulty: 'moderate',
+      sourceDocumentId: importDocumentId,
       sourceDocumentName: file.name,
       sourcePage: q.pageNumber,
       ocrUsed: q.ocr,
