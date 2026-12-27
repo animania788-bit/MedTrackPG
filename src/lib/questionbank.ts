@@ -239,12 +239,16 @@ export async function importFromPdf(
   const fullText = pages.map((page) => page.text).join('\n\n');
   const solutions = parseEndSolutions(fullText);
   const all = pages.map((p) => ({ ...p, parsed: parseQuestionsFromText(p.text, source) }));
-  const parsed = all.flatMap((p) => p.parsed.map((q) => {
-    const solution = q.questionNumber == null ? undefined : solutions.get(q.questionNumber);
+  const rawQuestions = all.flatMap((p) => p.parsed.map((q) => ({ ...q, pageNumber: p.pageNumber, ocr: p.ocr })));
+  const numberCounts = new Map<number, number>();
+  for (const q of rawQuestions) if (q.questionNumber != null) numberCounts.set(q.questionNumber, (numberCounts.get(q.questionNumber) ?? 0) + 1);
+  const parsed = rawQuestions.map((q) => {
+    // Number-only matching is safe only when that question number is unique in this PDF.
+    const solution = q.questionNumber != null && numberCounts.get(q.questionNumber) === 1 ? solutions.get(q.questionNumber) : undefined;
     return { ...q, correctIndex: q.answerLineFound ? q.correctIndex : solution?.correctIndex ?? q.correctIndex,
       explanation: q.explanation || solution?.explanation || '',
-      answerLineFound: q.answerLineFound || Boolean(solution), solutionMatched: Boolean(solution), pageNumber: p.pageNumber, ocr: p.ocr };
-  }));
+      answerLineFound: q.answerLineFound || Boolean(solution), solutionMatched: Boolean(solution) };
+  });
 
   const importDocumentId = uid();
   const existingItems = await db.getAll('questionBank');
