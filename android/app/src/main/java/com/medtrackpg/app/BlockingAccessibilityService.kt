@@ -30,11 +30,24 @@ class BlockingAccessibilityService : AccessibilityService() {
 
     override fun onAccessibilityEvent(event: AccessibilityEvent?) {
         val pkg = event?.packageName?.toString() ?: return
-        if (pkg == packageName) return
+        if (pkg == packageName) {
+            if (event.className?.toString() != BlockingActivity::class.java.name) {
+                lastBlockedPackage = null
+            }
+            return
+        }
         // System UI and launcher events are skipped; only real app windows are evaluated
-        if (pkg.startsWith("com.android.systemui") || pkg.startsWith("com.android.launcher")) return
+        if (pkg.startsWith("com.android.systemui")) return
+        if (pkg.startsWith("com.android.launcher")) {
+            lastBlockedPackage = null
+            return
+        }
 
-        val restricted = enforceable(pkg) ?: return
+        val restricted = enforceable(pkg)
+        if (restricted == null) {
+            lastBlockedPackage = null
+            return
+        }
         if (!restricted) {
             lastBlockedPackage = null
             return

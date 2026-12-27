@@ -65,14 +65,28 @@ export default function AppBlocker() {
     setSchedules(scheds);
   }, []);
 
-  useEffect(() => {
-    refresh();
-  }, [refresh]);
-
   const loadUsage = useCallback(async () => {
     const u = await appGuard.getUsageToday();
     setUsage(u);
   }, []);
+
+  useEffect(() => {
+    refresh();
+  }, [refresh]);
+
+  useEffect(() => {
+    const refreshWhenVisible = () => {
+      if (document.visibilityState !== 'visible') return;
+      void refresh();
+      void loadUsage();
+    };
+    window.addEventListener('focus', refreshWhenVisible);
+    document.addEventListener('visibilitychange', refreshWhenVisible);
+    return () => {
+      window.removeEventListener('focus', refreshWhenVisible);
+      document.removeEventListener('visibilitychange', refreshWhenVisible);
+    };
+  }, [loadUsage, refresh]);
 
   useEffect(() => {
     loadUsage();
