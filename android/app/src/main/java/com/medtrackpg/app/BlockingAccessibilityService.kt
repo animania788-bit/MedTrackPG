@@ -106,19 +106,7 @@ class BlockingAccessibilityService : AccessibilityService() {
         if (!focusBlocking && schedules.isEmpty()) return true
         if (focusBlocking) return true
         val cal = java.util.Calendar.getInstance()
-        val dayOfWeek = ((cal.get(java.util.Calendar.DAY_OF_WEEK) + 5) % 7) + 1
-        val minuteOfDay = cal.get(java.util.Calendar.HOUR_OF_DAY) * 60 + cal.get(java.util.Calendar.MINUTE)
-        for (s in schedules) {
-            val days = s.daysOfWeek.split(',').mapNotNull { it.trim().toIntOrNull() }
-            if (dayOfWeek !in days) continue
-            val inWindow = if (s.startMinute <= s.endMinute) {
-                minuteOfDay in s.startMinute..s.endMinute
-            } else {
-                minuteOfDay >= s.startMinute || minuteOfDay <= s.endMinute
-            }
-            if (inWindow) return true
-        }
-        return false
+        return schedules.any { it.isActiveAt(cal) }
     }
 
     private fun getTodayForegroundMinutes(pkg: String): Long {
