@@ -5,6 +5,12 @@ import android.accessibilityservice.AccessibilityServiceInfo
 import android.content.Context
 import android.content.Intent
 import android.view.accessibility.AccessibilityEvent
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 /**
  * Native enforcement authority. Detects foreground package changes through
@@ -15,6 +21,7 @@ import android.view.accessibility.AccessibilityEvent
 class BlockingAccessibilityService : AccessibilityService() {
 
     private val db by lazy { EnforcementDatabase.get(this) }
+    private val serviceScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private var lastBlockedPackage: String? = null
 
     override fun onServiceConnected() {
@@ -43,18 +50,21 @@ class BlockingAccessibilityService : AccessibilityService() {
             return
         }
 
-        val restricted = enforceable(pkg)
-        if (restricted == null) {
-            lastBlockedPackage = null
-            return
+        // Room and UsageStatsManager queries can be slow. Never run them on
+        // Android's accessibility-event thread; only launch the overlay on main.
+        serviceScope.launch {
+            val restricted = enforceable(pkg)
+            withContext(Dispatchers.Main) {
+                if (restricted) {
+                    if (pkg != lastBlockedPackage) {
+                        lastBlockedPackage = pkg
+                        showBlockingScreen(pkg)
+                    }
+                } else {
+                    lastBlockedPackage = null
+                }
+            }
         }
-        if (!restricted) {
-            lastBlockedPackage = null
-            return
-        }
-        if (pkg == lastBlockedPackage) return
-        lastBlockedPackage = pkg
-        showBlockingScreen(pkg)
     }
 
     override fun onInterrupt() {}
@@ -66,16 +76,8 @@ class BlockingAccessibilityService : AccessibilityService() {
 
     override fun onDestroy() {
         instance = null
+        serviceScope.cancel()
         super.onDestroy()
-        // Attempt a self-restart if Android kills the service; the user can
-        // also be prompted from the UI when the service is found disabled.
-        val restart = Intent(this, BlockingAccessibilityService::class.java)
-        try {
-            startService(restart)
-        } catch (_: Exception) {
-            // Accessibility services cannot always be restarted from code;
-            // the UI shows the real status so the user can re-enable it.
-        }
     }
 
     /**
@@ -86,7 +88,7 @@ class BlockingAccessibilityService : AccessibilityService() {
      */
     private fun enforceable(pkg: String): Boolean? {
         if (pkg == packageName) return null
-        if (ESSENTIAL_PACKAGES.any { pkg.startsWith(it) }) return null
+        if (isEssentialPackage(pkg)) return null
         val state = db.enforcementStateDao().get() ?: return false
         if (!state.enforcementEnabled) return false
         if (state.emergencyOverrideUntil > System.currentTimeMillis()) return false
@@ -143,17 +145,5 @@ class BlockingAccessibilityService : AccessibilityService() {
         @Volatile var instance: BlockingAccessibilityService? = null
             private set
 
-        // Dialer, contacts, messaging, settings and the launcher are never blocked.
-        private val ESSENTIAL_PACKAGES = listOf(
-            "com.android.server.telecom",
-            "com.android.dialer",
-            "com.android.contacts",
-            "com.android.settings",
-            "com.android.launcher",
-            "com.google.android.dialer",
-            "com.google.android.contacts",
-            "com.google.android.gms",
-            "com.android.systemui",
-        )
     }
 }
