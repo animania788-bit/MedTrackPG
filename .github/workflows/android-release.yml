@@ -1,8 +1,8 @@
-name: MedTrackPG signed Android release
+name: MedTrackPG Play Protect diagnostic build
 
 on:
   push:
-    branches: [medtrackpg-repairs-audit-fixes]
+    branches: [medtrackpg-playprotect-diagnostic]
   workflow_dispatch:
 
 permissions:
@@ -10,12 +10,12 @@ permissions:
 
 jobs:
   release:
-    name: Build signed release APK
+    name: Build signed diagnostic APK (blocker disabled)
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: medtrackpg-repairs-audit-fixes
+          ref: ${{ github.ref }}
       - uses: actions/setup-node@v4
         with:
           node-version: 24
@@ -44,7 +44,7 @@ jobs:
           npm ci
           npm run build
           npx cap sync android
-      - name: Build signed release APK
+      - name: Build signed diagnostic APK
         working-directory: android
         env:
           MEDTRACK_RELEASE_STORE_PASSWORD: ${{ secrets.MEDTRACK_RELEASE_STORE_PASSWORD }}
@@ -60,9 +60,17 @@ jobs:
           APK="android/app/build/outputs/apk/release/app-release.apk"
           test -f "$APK"
           "$ANDROID_HOME/build-tools/36.0.0/apksigner" verify --verbose "$APK"
+      - name: Verify sensitive permissions are absent
+        run: |
+          APK="android/app/build/outputs/apk/release/app-release.apk"
+          "$ANDROID_HOME/build-tools/36.0.0/aapt" dump permissions "$APK" | tee permissions.txt
+          if grep -E 'QUERY_ALL_PACKAGES|PACKAGE_USAGE_STATS|RECEIVE_BOOT_COMPLETED|BIND_ACCESSIBILITY_SERVICE' permissions.txt; then
+            echo "Unexpected sensitive blocker permission found in diagnostic APK" >&2
+            exit 1
+          fi
       - uses: actions/upload-artifact@v4
         with:
-          name: medtrackpg-signed-release-apk
+          name: medtrackpg-playprotect-diagnostic-apk
           path: android/app/build/outputs/apk/release/app-release.apk
           if-no-files-found: error
           retention-days: 30
