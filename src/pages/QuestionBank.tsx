@@ -70,7 +70,7 @@ export default function QuestionBank() {
   }, [refresh]);
 
   const filtered = useMemo(() => {
-    let list = questions ?? [];
+    let list = [...(questions ?? [])];
     const q = search.trim().toLowerCase();
     if (q) list = list.filter((item) => item.question.toLowerCase().includes(q) || item.options.some((o) => o.toLowerCase().includes(q)));
     if (filterSubject !== 'all') list = list.filter((item) => item.subjectId === filterSubject);
@@ -331,7 +331,7 @@ export default function QuestionBank() {
           </button>
           <select className="input max-w-[220px] flex-1 text-sm" value={filterDocument} onChange={(e) => setFilterDocument(e.target.value)}>
             <option value="all">All PDF sources</option>
-            {[...new Map(questions.filter((q) => q.sourceDocumentName).map((q) => [q.sourceDocumentId || q.sourceDocumentName!, { id: q.sourceDocumentId || q.sourceDocumentName!, name: q.sourceDocumentName! }])).values()].sort((a, b) => a.name.localeCompare(b.name)).map((source) => <option key={source.id} value={source.id}>{source.name}</option>)}
+            {[...new Map(questions.filter((q) => q.sourceDocumentName).map((q) => [q.sourceDocumentId || q.sourceDocumentName!, { id: q.sourceDocumentId || q.sourceDocumentName!, name: q.sourceDocumentName! }])).values()].sort((a, b) => a.name.localeCompare(b.name)).map((source) => <option key={source.id} value={source.id}>{source.name} ({questions.filter((q) => (q.sourceDocumentId || q.sourceDocumentName || '') === source.id).length})</option>)}
           </select>
         </div>
       </section>
