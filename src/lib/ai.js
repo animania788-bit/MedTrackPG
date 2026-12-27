@@ -23,7 +23,7 @@ function providerSettings(settings) {
     provider,
     apiMode: provider === 'local' ? (settings.apiMode || 'openai') : provider === 'gemini' ? 'gemini' : 'openai',
     endpointUrl: provider === 'local' ? settings.endpointUrl || AI_CONFIG.local.endpointUrl : settings.onlineEndpointUrl || AI_CONFIG.online.endpointUrl,
-    model: provider === 'local' ? settings.model || AI_CONFIG.local.model : settings.onlineModel || AI_CONFIG.online.model,
+    model: provider === 'local' ? settings.model || AI_CONFIG.local.model : provider === 'gemini' ? settings.geminiModel || 'gemini-2.5-flash' : settings.onlineModel || AI_CONFIG.online.model,
     token: provider === 'local' ? settings.authToken : provider === 'gemini' ? settings.geminiApiKey : settings.onlineApiKey,
   };
 }
