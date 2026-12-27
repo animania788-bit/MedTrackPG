@@ -5,6 +5,8 @@ export interface ImportSummary {
   imported: number;
   duplicates: number;
   flagged: number;
+  answersMatched: number;
+  solutionsFound: number;
   errors: string[];
 }
 
@@ -98,10 +100,13 @@ export interface ParsedQuestion {
   answerLineFound: boolean;
   examYear: number | null;
   source: QuestionSource;
+  questionNumber: number | null;
 }
 
 function parseQuestionBlock(block: string, source: QuestionSource): ParsedQuestion | null {
   const lines = block.split('\n').map((line) => line.trim()).filter(Boolean);
+  const numberMatch = lines[0]?.match(/^(?:Q(?:uestion)?\s*)?(\d+)\s*[.):]/i);
+  const questionNumber = numberMatch ? Number(numberMatch[1]) : null;
   if (!lines.length) return null;
 
   const questionParts: string[] = [];
@@ -194,7 +199,40 @@ function parseQuestionBlock(block: string, source: QuestionSource): ParsedQuesti
     answerLineFound,
     examYear,
     source,
+    questionNumber,
   };
+}
+
+// ---------- Separate numbered solution sections ----------
+
+interface ParsedSolution {
+  correctIndex: number;
+  explanation: string;
+}
+
+export function parseNumberedSolutions(text: string): Map<number, ParsedSolution> {
+  const normalized = text.replace(/\r\n?/g, '\n').replace(/[“”]/g, '"').replace(/['']/g, "'");
+  const headings = [...normalized.matchAll(/Solution\s+for\s+Question\s*#?\s*(\d+)\s*:?/gi)];
+  const solutions = new Map<number, ParsedSolution>();
+
+  for (let index = 0; index < headings.length; index++) {
+    const heading = headings[index];
+    const questionNumber = Number(heading[1]);
+    const start = (heading.index ?? 0) + heading[0].length;
+    const end = index + 1 < headings.length ? headings[index + 1].index ?? normalized.length : normalized.length;
+    const section = normalized.slice(start, end).trim();
+    const answerMatch = section.match(/Correct\s+Answer\s*[:.-]\s*\(?([A-D])\)?\s*[).:-]?\s*([^\n]*)/i);
+    if (!answerMatch) continue;
+    const correctIndex = 'ABCD'.indexOf(answerMatch[1].toUpperCase());
+    if (correctIndex < 0) continue;
+    const explanationStart = section.search(/\bExplanation\s*:?/i);
+    let explanation = explanationStart >= 0
+      ? section.slice(explanationStart).replace(/^Explanation\s*:?\s*/i, '').trim()
+      : '';
+    explanation = explanation.replace(/[ \t]+/g, ' ').replace(/\n{3,}/g, '\n\n').trim();
+    solutions.set(questionNumber, { correctIndex, explanation });
+  }
+  return solutions;
 }
 
 // ---------- Duplicate detection ----------
@@ -214,26 +252,37 @@ export async function importFromPdf(
   const { pages } = await extractPdfPagesWithOcr(file, options.useOcr);
   const all = pages.map((p) => ({ ...p, parsed: parseQuestionsFromText(p.text, source) }));
   const parsed = all.flatMap((p) => p.parsed.map((q) => ({ ...q, pageNumber: p.pageNumber, ocr: p.ocr })));
-
-  const existing = new Set((await db.getAll('questionBank')).map((q) => q.fingerprint));
-  const summary: ImportSummary = { imported: 0, duplicates: 0, flagged: 0, errors: [] };
+  const solutions = parseNumberedSolutions(pages.map((page) => page.text).join('\n\n'));
+  const existingItems = await db.getAll('questionBank');
+  const existing = new Map(existingItems.map((item) => [item.fingerprint, item]));
+  const summary: ImportSummary = { imported: 0, duplicates: 0, flagged: 0, answersMatched: 0, solutionsFound: solutions.size, errors: [] };
 
   for (const q of parsed) {
     const fp = fingerprintQuestion(q.question, q.options);
-    if (existing.has(fp)) {
+    const solution = q.questionNumber === null ? undefined : solutions.get(q.questionNumber);
+    const correctIndex = !q.answerLineFound && solution ? solution.correctIndex : q.correctIndex;
+    const explanation = q.explanation || solution?.explanation || '';
+    const prior = existing.get(fp);
+    if (prior) {
       summary.duplicates++;
+      if (prior.correctIndex < 0 && correctIndex >= 0 && !prior.verified) {
+        await db.put('questionBank', { ...prior, correctIndex, explanation: prior.explanation || explanation, needsVerification: true, verified: false });
+        summary.answersMatched++;
+      } else if (!prior.explanation && explanation) {
+        await db.put('questionBank', { ...prior, explanation });
+      }
       continue;
     }
-    existing.add(fp);
-    const flagged = q.ocr || !q.answerLineFound;
+    const flagged = q.ocr || correctIndex < 0;
     if (flagged) summary.flagged++;
+    if (correctIndex >= 0 && solution && !q.answerLineFound) summary.answersMatched++;
     const item: QuestionBankItem = {
       id: uid(),
       source,
       question: q.question,
       options: q.options,
-      correctIndex: q.correctIndex,
-      explanation: q.explanation,
+      correctIndex,
+      explanation,
       subjectId: options.subjectId ?? null,
       examYear: q.examYear,
       difficulty: 'moderate',
