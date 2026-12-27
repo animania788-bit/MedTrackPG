@@ -98,11 +98,14 @@ export interface ParsedQuestion {
   answerLineFound: boolean;
   examYear: number | null;
   source: QuestionSource;
+  questionNumber: number | null;
 }
 
 function parseQuestionBlock(block: string, source: QuestionSource): ParsedQuestion | null {
   const lines = block.split('\n').map((line) => line.trim()).filter(Boolean);
   if (!lines.length) return null;
+  const numberMatch = lines[0].match(/^\s*(?:Q(?:uestion)?\s*)?(\d+)\s*[.):]/i);
+  const questionNumber = numberMatch ? Number(numberMatch[1]) : null;
 
   const questionParts: string[] = [];
   const options: string[] = [];
@@ -194,7 +197,28 @@ function parseQuestionBlock(block: string, source: QuestionSource): ParsedQuesti
     answerLineFound,
     examYear,
     source,
+    questionNumber,
   };
+}
+
+function parseEndSolutions(text: string): Map<number, { correctIndex: number; explanation: string }> {
+  const result = new Map<number, { correctIndex: number; explanation: string }>();
+  const normalized = text.replace(/\r\n?/g, '\n');
+  const starts = [...normalized.matchAll(/Solution\s+for\s+Question\s+(\d+)\s*:?/gi)];
+  for (let i = 0; i < starts.length; i++) {
+    const start = starts[i].index ?? 0;
+    const end = i + 1 < starts.length ? (starts[i + 1].index ?? normalized.length) : normalized.length;
+    const block = normalized.slice(start, end);
+    const answer = block.match(/(?:Correct\s+Answer|Answer)\s*[:\-]?\s*(?:\(?([A-D])\)?\s*[).:\-]?|([1-4])\s*[).:\-]?)/i);
+    if (!answer) continue;
+    const letter = (answer[1] || String.fromCharCode(64 + Number(answer[2]))).toUpperCase();
+    const correctIndex = 'ABCD'.indexOf(letter);
+    if (correctIndex < 0) continue;
+    const explanationMatch = block.match(/Explanation\s*[:\-]?\s*([\s\S]*)/i);
+    const explanation = explanationMatch?.[1]?.trim().replace(/\s+/g, ' ') ?? '';
+    result.set(Number(starts[i][1]), { correctIndex, explanation });
+  }
+  return result;
 }
 
 // ---------- Duplicate detection ----------
@@ -212,19 +236,36 @@ export async function importFromPdf(
   options: { useOcr: boolean; subjectId?: string | null },
 ): Promise<ImportSummary> {
   const { pages } = await extractPdfPagesWithOcr(file, options.useOcr);
+  const fullText = pages.map((page) => page.text).join('\n\n');
+  const solutions = parseEndSolutions(fullText);
   const all = pages.map((p) => ({ ...p, parsed: parseQuestionsFromText(p.text, source) }));
-  const parsed = all.flatMap((p) => p.parsed.map((q) => ({ ...q, pageNumber: p.pageNumber, ocr: p.ocr })));
+  const parsed = all.flatMap((p) => p.parsed.map((q) => {
+    const solution = q.questionNumber == null ? undefined : solutions.get(q.questionNumber);
+    return { ...q, correctIndex: q.answerLineFound ? q.correctIndex : solution?.correctIndex ?? q.correctIndex,
+      explanation: q.explanation || solution?.explanation || '',
+      answerLineFound: q.answerLineFound || Boolean(solution), pageNumber: p.pageNumber, ocr: p.ocr };
+  }));
 
-  const existing = new Set((await db.getAll('questionBank')).map((q) => q.fingerprint));
+  const existingItems = await db.getAll('questionBank');
+  const existing = new Map(existingItems.map((q) => [q.fingerprint, q]));
   const summary: ImportSummary = { imported: 0, duplicates: 0, flagged: 0, errors: [] };
 
   for (const q of parsed) {
     const fp = fingerprintQuestion(q.question, q.options);
-    if (existing.has(fp)) {
+    const prior = existing.get(fp);
+    if (prior) {
       summary.duplicates++;
+      // Enrich an existing unverified question only when it has no answer or explanation.
+      // Never overwrite manually verified or already answered content.
+      if (!prior.verified && prior.correctIndex < 0 && q.correctIndex >= 0) {
+        await db.put('questionBank', { ...prior, correctIndex: q.correctIndex, explanation: prior.explanation || q.explanation,
+          needsVerification: true, verified: false });
+      } else if (!prior.verified && !prior.explanation && q.explanation) {
+        await db.put('questionBank', { ...prior, explanation: q.explanation, needsVerification: true, verified: false });
+      }
       continue;
     }
-    existing.add(fp);
+    existing.set(fp, { id: '', source, question: q.question } as QuestionBankItem);
     const flagged = q.ocr || !q.answerLineFound;
     if (flagged) summary.flagged++;
     const item: QuestionBankItem = {
