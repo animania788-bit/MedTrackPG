@@ -1,0 +1,75 @@
+name: MedTrackPG full app-blocker release
+
+on:
+  push:
+    branches: [medtrackpg-full-blocker-and-pdf-fix]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  release:
+    name: Build and verify full app-blocker APK
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.ref }}
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+      - uses: android-actions/setup-android@v3
+        with:
+          cmdline-tools-version: 12266719
+          packages: ''
+          accept-android-sdk-licenses: true
+      - name: Install Android SDK platform and build tools
+        run: sdkmanager "platform-tools" "platforms;android-36" "build-tools;36.0.0"
+      - name: Prepare signing key
+        env:
+          KEYSTORE_BASE64: ${{ secrets.MEDTRACK_RELEASE_KEYSTORE_BASE64 }}
+        run: |
+          test -n "$KEYSTORE_BASE64" || (echo "Missing MEDTRACK_RELEASE_KEYSTORE_BASE64 repository secret" >&2; exit 1)
+          mkdir -p "$RUNNER_TEMP/medtrack-signing"
+          printf '%s' "$KEYSTORE_BASE64" | base64 --decode > "$RUNNER_TEMP/medtrack-signing/release.jks"
+          echo "MEDTRACK_RELEASE_STORE_FILE=$RUNNER_TEMP/medtrack-signing/release.jks" >> "$GITHUB_ENV"
+      - name: Build web assets and sync Android
+        run: |
+          npm ci
+          npm test
+          npm run typecheck
+          npm run build
+          npx cap sync android
+      - name: Build signed full release APK
+        working-directory: android
+        env:
+          MEDTRACK_RELEASE_STORE_PASSWORD: ${{ secrets.MEDTRACK_RELEASE_STORE_PASSWORD }}
+          MEDTRACK_RELEASE_KEY_ALIAS: ${{ secrets.MEDTRACK_RELEASE_KEY_ALIAS }}
+          MEDTRACK_RELEASE_KEY_PASSWORD: ${{ secrets.MEDTRACK_RELEASE_KEY_PASSWORD }}
+        run: |
+          test -n "$MEDTRACK_RELEASE_STORE_PASSWORD"
+          test -n "$MEDTRACK_RELEASE_KEY_ALIAS"
+          test -n "$MEDTRACK_RELEASE_KEY_PASSWORD"
+          ./gradlew :app:assembleRelease --no-daemon
+      - name: Verify APK signature and required blocker declarations
+        run: |
+          APK="android/app/build/outputs/apk/release/app-release.apk"
+          test -f "$APK"
+          "$ANDROID_HOME/build-tools/36.0.0/apksigner" verify --verbose "$APK"
+          "$ANDROID_HOME/build-tools/36.0.0/aapt" dump permissions "$APK" | tee permissions.txt
+          grep -q 'android.permission.PACKAGE_USAGE_STATS' permissions.txt
+          "$ANDROID_HOME/build-tools/36.0.0/aapt" dump xmltree "$APK" AndroidManifest.xml > manifest-tree.txt
+          grep -q 'com.medtrackpg.app.BlockingAccessibilityService' manifest-tree.txt
+          grep -q 'android.accessibilityservice.AccessibilityService' manifest-tree.txt
+      - uses: actions/upload-artifact@v4
+        with:
+          name: medtrackpg-full-app-blocker-apk
+          path: android/app/build/outputs/apk/release/app-release.apk
+          if-no-files-found: error
+          retention-days: 30
