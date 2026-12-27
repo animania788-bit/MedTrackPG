@@ -76,7 +76,7 @@ export default function QuestionBank() {
     if (filterSubject !== 'all') list = list.filter((item) => item.subjectId === filterSubject);
     if (filterSource !== 'all') list = list.filter((item) => item.source === filterSource);
     if (filterFlagged) list = list.filter((item) => item.needsVerification);
-    if (filterDocument !== 'all') list = list.filter((item) => item.sourceDocumentName === filterDocument);
+    if (filterDocument !== 'all') list = list.filter((item) => (item.sourceDocumentId || item.sourceDocumentName || '') === filterDocument);
     return list.sort((a, b) => b.createdAt - a.createdAt);
   }, [questions, search, filterSubject, filterSource, filterFlagged, filterDocument]);
 
@@ -228,8 +228,9 @@ export default function QuestionBank() {
     await refresh();
   };
   const deleteAllQuestions = async () => {
-    const targets = filterDocument === 'all' ? (questions ?? []) : (questions ?? []).filter((item) => item.sourceDocumentName === filterDocument);
-    const label = filterDocument === 'all' ? 'the entire Question Bank' : `all MCQs imported from ${filterDocument}`;
+    const targets = filterDocument === 'all' ? (questions ?? []) : (questions ?? []).filter((item) => (item.sourceDocumentId || item.sourceDocumentName || '') === filterDocument);
+    const selectedSourceName = questions.find((item) => (item.sourceDocumentId || item.sourceDocumentName || '') === filterDocument)?.sourceDocumentName || filterDocument;
+    const label = filterDocument === 'all' ? 'the entire Question Bank' : `all MCQs imported from ${selectedSourceName}`;
     if (!targets.length || !window.confirm(`Delete ${targets.length} questions from ${label}? This cannot be undone. Your PDFs and other study data will remain.`)) return;
     for (const item of targets) await deleteQuestion(item.id);
     setSelectedIds([]);
@@ -330,7 +331,7 @@ export default function QuestionBank() {
           </button>
           <select className="input max-w-[220px] flex-1 text-sm" value={filterDocument} onChange={(e) => setFilterDocument(e.target.value)}>
             <option value="all">All PDF sources</option>
-            {[...new Set(questions.map((q) => q.sourceDocumentName).filter(Boolean))].sort().map((name) => <option key={name} value={name}>{name}</option>)}
+            {[...new Map(questions.filter((q) => q.sourceDocumentName).map((q) => [q.sourceDocumentId || q.sourceDocumentName!, { id: q.sourceDocumentId || q.sourceDocumentName!, name: q.sourceDocumentName! }])).values()].sort((a, b) => a.name.localeCompare(b.name)).map((source) => <option key={source.id} value={source.id}>{source.name}</option>)}
           </select>
         </div>
       </section>
