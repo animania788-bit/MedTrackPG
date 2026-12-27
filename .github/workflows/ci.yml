@@ -4,7 +4,7 @@ on:
   pull_request:
     branches: [medtrackpg-repairs, medtrackpg-repairs-audit-fixes, medtrackpg-questionbank-workflow]
   push:
-    branches: [medtrackpg-repairs, medtrackpg-repairs-audit-fixes]
+    branches: [medtrackpg-repairs, medtrackpg-repairs-audit-fixes, medtrackpg-questionbank-workflow]
 
 permissions:
   contents: read
