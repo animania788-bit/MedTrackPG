@@ -146,7 +146,11 @@ function GeneratePanel({ documents, aiSettings, onGenerated, onMessage, onStatus
   const [documentId, setDocumentId] = useState('');
   const [kind, setKind] = useState<'mcq' | 'anki' | 'summary' | 'explanation' | 'clinical' | 'viva'>('mcq');
   const [query, setQuery] = useState('');
-  const [count, setCount] = useState(5);
+  const [count, setCount] = useState(10);
+  const [startPage, setStartPage] = useState(1);
+  const [endPage, setEndPage] = useState(0);
+  const [difficulty, setDifficulty] = useState<'mixed' | 'easy' | 'moderate' | 'difficult'>('mixed');
+  const [examStyle, setExamStyle] = useState<'NEET-PG' | 'INI-CET' | 'MBBS'>('NEET-PG');
   const [clinical, setClinical] = useState(true);
   const [sourceOnly, setSourceOnly] = useState(true);
   const [busy, setBusy] = useState(false);
@@ -164,12 +168,13 @@ function GeneratePanel({ documents, aiSettings, onGenerated, onMessage, onStatus
     onStatus('generating');
     onMessage('');
     try {
-      const pages = selected ? selectRelevantPages(selected, query) : [];
+      const documentPages = selected ? selected.pages.filter((page) => page.pageNumber >= startPage && (!endPage || page.pageNumber <= endPage)) : [];
+      const pages = selected ? (documentPages.length ? documentPages : selectRelevantPages(selected, query)) : [];
       if (selected && !pages.length) throw new Error('No text pages were available in this source.');
       const effectiveSourceOnly = Boolean(selected && sourceOnly);
       if (kind === 'mcq') {
         const generated = selected
-          ? await generateMCQs(aiSettings, selected, pages, count, clinical, effectiveSourceOnly)
+          ? await generateMCQs(aiSettings, selected, pages, count, clinical, effectiveSourceOnly, { difficulty, examStyle })
           : await generateGeneralMCQs(aiSettings, query, count, clinical);
         await putMany('generatedMCQs', generated);
       } else if (kind === 'anki') {
@@ -196,11 +201,13 @@ function GeneratePanel({ documents, aiSettings, onGenerated, onMessage, onStatus
   return <section className="card space-y-4 p-5">
     <div className="flex items-center gap-2"><Wand2 className="text-teal-600" size={18} /><h2 className="font-bold">Generate study material</h2></div>
     <div><label className="label">Source document</label><select className="input" value={documentId} onChange={(event) => setDocumentId(event.target.value)}><option value="">No source — general AI topic</option>{documents.map((document) => <option key={document.id} value={document.id}>{document.name}</option>)}</select></div>
-    <div><label className="label">Topic or keywords (optional)</label><input className="input" value={query} onChange={(event) => setQuery(event.target.value)} placeholder="e.g. acute appendicitis, sensitivity, specificity" /></div>
+    <div><label className="label">Chapter / topic (optional)</label><input className="input" value={query} onChange={(event) => setQuery(event.target.value)} placeholder="e.g. acute appendicitis, inflammation, pharmacology" /></div>
+    {selected && <div className="grid grid-cols-2 gap-2"><div><label className="label">Start page</label><input className="input" type="number" min={1} max={selected.pageCount} value={startPage} onChange={(event) => setStartPage(Math.max(1, Number(event.target.value) || 1))} /></div><div><label className="label">End page (0 = last)</label><input className="input" type="number" min={0} max={selected.pageCount} value={endPage} onChange={(event) => setEndPage(Math.max(0, Number(event.target.value) || 0))} /></div><p className="col-span-2 text-xs text-slate-500">Choose a chapter's page range. Enter a topic above to focus generation. Automatic chapter detection and editable chapter outlines are not yet implemented.</p></div>}
     <div><label className="label">Output</label><div className="flex flex-wrap gap-2">
       {([['mcq', 'MCQs'], ['anki', 'Anki cards'], ['summary', 'Summary'], ['explanation', 'Explain'], ['clinical', 'Clinical'], ['viva', 'Viva']] as const).map(([value, label]) => <button key={value} className={`btn-secondary flex-1 ${kind === value ? 'ring-2 ring-teal-500' : ''}`} onClick={() => setKind(value)}>{label}</button>)}
     </div></div>
-    {(kind === 'mcq' || kind === 'anki') && <div><label className="label">Number: {count}</label><input className="w-full accent-teal-600" type="range" min={1} max={10} value={count} onChange={(event) => setCount(Number(event.target.value))} /></div>}
+    {(kind === 'mcq' || kind === 'anki') && <div><label className="label">Number of items</label><select className="input" value={count} onChange={(event) => setCount(Number(event.target.value))}>{[10, 25, 50, 100].map((value) => <option key={value} value={value}>{value}</option>)}</select></div>}
+    {kind === 'mcq' && <div className="grid grid-cols-2 gap-2"><div><label className="label">Difficulty</label><select className="input" value={difficulty} onChange={(event) => setDifficulty(event.target.value as typeof difficulty)}><option value="mixed">Mixed</option><option value="easy">Easy</option><option value="moderate">Moderate</option><option value="difficult">Difficult</option></select></div><div><label className="label">Exam style</label><select className="input" value={examStyle} onChange={(event) => setExamStyle(event.target.value as typeof examStyle)}><option value="NEET-PG">NEET-PG</option><option value="INI-CET">INI-CET</option><option value="MBBS">MBBS</option></select></div></div>}
     {kind === 'mcq' && <label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={clinical} onChange={(event) => setClinical(event.target.checked)} className="accent-teal-600" /> Include clinical case questions</label>}
     <label className="flex items-start gap-2 text-sm"><input type="checkbox" checked={sourceOnly} disabled={!selected} onChange={(event) => setSourceOnly(event.target.checked)} className="mt-1 accent-teal-600" /><span><strong>Source-only mode</strong><span className="block text-xs text-slate-500">Available only with a selected document. With no source selected, Qwen uses general model knowledge. AI output still needs medical verification.</span></span></label>
     {kind !== 'mcq' && kind !== 'anki' && <p className="text-xs text-slate-400">Enter a topic or question above to focus the response. The selected source text is still provided.</p>}
