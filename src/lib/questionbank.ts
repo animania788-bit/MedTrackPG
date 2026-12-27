@@ -1,5 +1,6 @@
 import { uid, type MCQDifficulty, type QuestionBankItem, type QuestionSource } from './types';
 import * as db from './db';
+import { parseEndSolutions } from './solution-parser.js';
 
 export interface ImportSummary {
   imported: number;
@@ -201,29 +202,6 @@ function parseQuestionBlock(block: string, source: QuestionSource): ParsedQuesti
   };
 }
 
-function parseEndSolutions(text: string): Map<number, { correctIndex: number; explanation: string }> {
-  const candidates = new Map<number, { correctIndex: number; explanation: string }>();
-  const counts = new Map<number, number>();
-  const normalized = text.replace(/\r\n?/g, '\n');
-  const starts = [...normalized.matchAll(/Solution\s+for\s+Question\s+(\d+)\s*:?/gi)];
-  for (let i = 0; i < starts.length; i++) {
-    const number = Number(starts[i][1]);
-    counts.set(number, (counts.get(number) ?? 0) + 1);
-    const start = starts[i].index ?? 0;
-    const end = i + 1 < starts.length ? (starts[i + 1].index ?? normalized.length) : normalized.length;
-    const block = normalized.slice(start, end);
-    const answer = block.match(/(?:Correct\s+Answer|Answer)\s*[:-]?\s*(?:\(?([A-D])\)?\s*[).:-]?|([1-4])\s*[).:-]?)/i);
-    if (!answer) continue;
-    const letter = (answer[1] || String.fromCharCode(64 + Number(answer[2]))).toUpperCase();
-    const correctIndex = 'ABCD'.indexOf(letter);
-    if (correctIndex < 0) continue;
-    const explanationMatch = block.match(/Explanation\s*[:-]?\s*([\s\S]*)/i);
-    const explanation = explanationMatch?.[1]?.trim().replace(/\s+/g, ' ') ?? '';
-    candidates.set(number, { correctIndex, explanation });
-  }
-  for (const number of counts.keys()) if (counts.get(number) !== 1) candidates.delete(number);
-  return candidates;
-}
 
 // ---------- Duplicate detection ----------
 
