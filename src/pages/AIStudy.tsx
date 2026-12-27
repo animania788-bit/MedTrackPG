@@ -313,7 +313,7 @@ function McqCard({ mcq, onChanged }: { mcq: GeneratedMCQ; onChanged: () => Promi
     const item: QuestionBankItem = {
       id: uid(), source: 'ai', question: mcq.question, options: mcq.options,
       correctIndex: mcq.correctIndex, explanation: mcq.explanation, subjectId: null,
-      examYear: null, difficulty: mcq.difficulty, sourceDocumentId: mcq.sourceDocumentId,
+      examYear: null, difficulty: mcq.difficulty, optionExplanations: mcq.optionExplanations, sourceDocumentId: mcq.sourceDocumentId,
       sourceDocumentName: mcq.sourceDocumentName, sourcePage: mcq.sourcePage,
       needsVerification: true, verified: false, tags: [], fingerprint,
       attemptCount: 0, correctCount: 0, createdAt: Date.now(),
