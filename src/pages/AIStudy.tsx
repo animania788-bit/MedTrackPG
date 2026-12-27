@@ -142,19 +142,48 @@ export default function AIStudy() {
   );
 }
 
+type DetectedChapter = { id: string; title: string; startPage: number; endPage: number };
+
+function detectDocumentChapters(document: StudyDocument): DetectedChapter[] {
+  const found: Array<{ id: string; title: string; startPage: number }> = [];
+  const seen = new Set<string>();
+  const headingPattern = /^\\s*(chapter|chap\\.?|unit|section)\\s+([0-9]+|[ivxlcdm]+)\\s*[:.\\-–—]?\\s*(.*?)\\s*$/gim;
+  for (const page of document.pages) {
+    for (const line of page.text.split(/\\r?\\n/)) {
+      const match = headingPattern.exec(line);
+      if (!match) continue;
+      const kind = match[1].toLowerCase().startsWith('chap') ? 'Chapter' : match[1][0].toUpperCase() + match[1].slice(1).replace('.', '');
+      const number = match[2].toUpperCase();
+      const detail = match[3].replace(/^[-:–—.\\s]+/, '').trim();
+      const title = detail ? `${kind} ${number}: ${detail}` : `${kind} ${number}`;
+      const key = `${kind.toLowerCase()}-${number}-${page.pageNumber}`;
+      if (!seen.has(key)) {
+        found.push({ id: key, title, startPage: page.pageNumber });
+        seen.add(key);
+      }
+      headingPattern.lastIndex = 0;
+    }
+  }
+  const unique = found.filter((chapter, index) => found.findIndex((item) => item.title.toLowerCase() === chapter.title.toLowerCase()) === index);
+  return unique.map((chapter, index) => ({
+    ...chapter,
+    endPage: Math.max(chapter.startPage, (unique[index + 1]?.startPage ?? document.pageCount + 1) - 1),
+  }));
+}
+
 function GeneratePanel({ documents, aiSettings, onGenerated, onMessage, onStatus }: { documents: StudyDocument[]; aiSettings: AISettings; onGenerated: () => Promise<void>; onMessage: (message: string) => void; onStatus: (status: ConnectionState) => void }) {
   const [documentId, setDocumentId] = useState('');
   const [kind, setKind] = useState<'mcq' | 'anki' | 'summary' | 'explanation' | 'clinical' | 'viva'>('mcq');
   const [query, setQuery] = useState('');
   const [count, setCount] = useState(10);
   const [startPage, setStartPage] = useState(1);
-  const [endPage, setEndPage] = useState(0);
+  const [endPage, setEndPage] = useState(0);\n  const [chapterId, setChapterId] = useState('');
   const [difficulty, setDifficulty] = useState<'mixed' | 'easy' | 'moderate' | 'difficult'>('mixed');
   const [examStyle, setExamStyle] = useState<'NEET-PG' | 'INI-CET' | 'MBBS'>('NEET-PG');
   const [clinical, setClinical] = useState(true);
   const [sourceOnly, setSourceOnly] = useState(true);
   const [busy, setBusy] = useState(false);
-  const selected = useMemo(() => documents.find((document) => document.id === documentId), [documents, documentId]);
+  const selected = useMemo(() => documents.find((document) => document.id === documentId), [documents, documentId]);\n  const detectedChapters = useMemo(() => selected ? detectDocumentChapters(selected) : [], [selected]);
 
   const run = async () => {
     if (!selected && !query.trim()) return onMessage('Choose a source document or enter a topic/question for general AI generation.');
@@ -208,7 +237,11 @@ function GeneratePanel({ documents, aiSettings, onGenerated, onMessage, onStatus
     <div className="flex items-center gap-2"><Wand2 className="text-teal-600" size={18} /><h2 className="font-bold">Generate study material</h2></div>
     <div><label className="label">Source document</label><select className="input" value={documentId} onChange={(event) => setDocumentId(event.target.value)}><option value="">No source — general AI topic</option>{documents.map((document) => <option key={document.id} value={document.id}>{document.name}</option>)}</select></div>
     <div><label className="label">Chapter / topic (optional)</label><input className="input" value={query} onChange={(event) => setQuery(event.target.value)} placeholder="e.g. acute appendicitis, inflammation, pharmacology" /></div>
-    {selected && <div className="grid grid-cols-2 gap-2"><div><label className="label">Start page</label><input className="input" type="number" min={1} max={selected.pageCount} value={startPage} onChange={(event) => setStartPage(Math.max(1, Number(event.target.value) || 1))} /></div><div><label className="label">End page (0 = last)</label><input className="input" type="number" min={0} max={selected.pageCount} value={endPage} onChange={(event) => setEndPage(Math.max(0, Number(event.target.value) || 0))} /></div><p className="col-span-2 text-xs text-slate-500">Choose a chapter's page range. Enter a topic above to focus generation. Automatic chapter detection and editable chapter outlines are not yet implemented.</p></div>}
+    {selected && <div className="space-y-2">
+      <div><label className="label">Detected chapter / section</label><select className="input" value={chapterId} onChange={(event) => { const nextId = event.target.value; setChapterId(nextId); const chapter = detectedChapters.find((item) => item.id === nextId); if (chapter) { setQuery(chapter.title); setStartPage(chapter.startPage); setEndPage(chapter.endPage); } }}><option value="">Manual page range / whole source</option>{detectedChapters.map((chapter) => <option key={chapter.id} value={chapter.id}>{chapter.title} · pages {chapter.startPage}–{chapter.endPage}</option>)}</select></div>
+      <div className="grid grid-cols-2 gap-2"><div><label className="label">Start page (editable)</label><input className="input" type="number" min={1} max={selected.pageCount} value={startPage} onChange={(event) => { setChapterId(''); setStartPage(Math.min(selected.pageCount, Math.max(1, Number(event.target.value) || 1))); }} /></div><div><label className="label">End page (editable)</label><input className="input" type="number" min={0} max={selected.pageCount} value={endPage} onChange={(event) => { setChapterId(''); setEndPage(Math.min(selected.pageCount, Math.max(0, Number(event.target.value) || 0))); }} /></div></div>
+      <p className="text-xs text-slate-500">{detectedChapters.length ? `Detected ${detectedChapters.length} possible chapter/section headings. Check the title and page range before generating; headings are heuristic and may need correction.` : 'No numbered chapter or unit headings were detected. Use the editable page range or enter a topic manually.'}</p>
+    </div>}
     <div><label className="label">Output</label><div className="flex flex-wrap gap-2">
       {([['mcq', 'MCQs'], ['anki', 'Anki cards'], ['summary', 'Summary'], ['explanation', 'Explain'], ['clinical', 'Clinical'], ['viva', 'Viva']] as const).map(([value, label]) => <button key={value} className={`btn-secondary flex-1 ${kind === value ? 'ring-2 ring-teal-500' : ''}`} onClick={() => setKind(value)}>{label}</button>)}
     </div></div>
