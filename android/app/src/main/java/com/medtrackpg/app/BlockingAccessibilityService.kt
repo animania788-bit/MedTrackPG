@@ -124,7 +124,7 @@ class BlockingAccessibilityService : AccessibilityService() {
             ?: return 0
         return try {
             usm.queryAndAggregateUsageStats(cal.timeInMillis, System.currentTimeMillis())
-                .firstOrNull { it.key == pkg }?.value?.totalTimeInForeground?.div(60_000) ?: 0
+                .get(pkg)?.totalTimeInForeground?.div(60_000) ?: 0
         } catch (_: Exception) {
             0
         }
