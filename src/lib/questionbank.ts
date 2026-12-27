@@ -243,7 +243,7 @@ export async function importFromPdf(
     const solution = q.questionNumber == null ? undefined : solutions.get(q.questionNumber);
     return { ...q, correctIndex: q.answerLineFound ? q.correctIndex : solution?.correctIndex ?? q.correctIndex,
       explanation: q.explanation || solution?.explanation || '',
-      answerLineFound: q.answerLineFound || Boolean(solution), pageNumber: p.pageNumber, ocr: p.ocr };
+      answerLineFound: q.answerLineFound || Boolean(solution), solutionMatched: Boolean(solution), pageNumber: p.pageNumber, ocr: p.ocr };
   }));
 
   const importDocumentId = uid();
@@ -267,7 +267,7 @@ export async function importFromPdf(
       continue;
     }
     existing.set(fp, { id: '', source, question: q.question } as QuestionBankItem);
-    const flagged = q.ocr || !q.answerLineFound;
+    const flagged = q.ocr || !q.answerLineFound || q.solutionMatched;
     if (flagged) summary.flagged++;
     const item: QuestionBankItem = {
       id: uid(),
