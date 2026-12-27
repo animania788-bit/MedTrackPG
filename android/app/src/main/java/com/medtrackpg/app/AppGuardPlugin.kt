@@ -326,7 +326,6 @@ class AppGuardPlugin : Plugin() {
         val restriction = db.appRestrictionDao().byPackage(pkg) ?: return false
         if (!restriction.enabled) return false
 
-        val state = db.enforcementStateDao().get() ?: return false
         if (state.focusModeActive) return true
 
         if (restriction.dailyLimitMinutes > 0 && hasUsageAccess()) {
