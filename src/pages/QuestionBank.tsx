@@ -97,6 +97,8 @@ export default function QuestionBank() {
         imported: 0,
         duplicates: 0,
         flagged: 0,
+        answersMatched: 0,
+        solutionsFound: 0,
         errors: [error instanceof Error ? error.message : 'Import failed.'],
       });
     } finally {
@@ -259,7 +261,7 @@ export default function QuestionBank() {
         {importResult && (
           <div className="rounded-xl bg-slate-50 p-3 text-sm dark:bg-slate-800/60">
             <p className="font-semibold">
-              Imported {importResult.imported} · Duplicates skipped {importResult.duplicates} · Flagged {importResult.flagged}
+              Imported {importResult.imported} · Duplicates {importResult.duplicates} · Answers matched {importResult.answersMatched} · Solution sections found {importResult.solutionsFound} · Flagged {importResult.flagged}
             </p>
             {importResult.errors.map((err, i) => (
               <p key={i} className="mt-1 text-rose-600 dark:text-rose-400">{err}</p>
