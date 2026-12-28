@@ -291,7 +291,7 @@ export async function importFromPdf(
   const fullText = pages.map((page) => page.text).join('\n\n');
   // Use the PDF's opening contents pages as the authoritative lesson index.
   // This document labels lessons by page ranges rather than repeating "Chapter N".
-  const lessonStarts: { page: number; name: string }[] = [];
+  const lessonStarts: { page: number; name: string; key: string }[] = [];
   const contentsLines = pages
     .filter((item) => item.pageNumber >= 2 && item.pageNumber <= 6)
     .flatMap((item) => item.text.split('\n'));
@@ -299,7 +299,7 @@ export async function importFromPdf(
     const line = contentsLines[index].trim();
     const complete = line.match(/^\d+\s*[.)]\s*(.{2,140}?)\s+(\d{1,4})\s*$/);
     if (complete) {
-      lessonStarts.push({ name: complete[1].trim().replace(/\s+/g, ' '), page: Number(complete[2]) });
+      const name = complete[1].trim().replace(/\s+/g, ' ');\n      const page = Number(complete[2]);\n      lessonStarts.push({ name, page, key: `${page}:${name}` });
       continue;
     }
     const wrapped = line.match(/^\d+\s*[.)]\s*(.{2,140})$/);
@@ -310,7 +310,7 @@ export async function importFromPdf(
         const continuation = next.replace(/^\d{1,4}\s*/, '').replace(/\s+\d{1,4}\s*$/, '');
         const following = (contentsLines[index + 2] ?? '').trim();
         const extraContinuation = /^(?:and|of|the|in|for|to)\b/i.test(following) ? ' ' + following : '';
-        lessonStarts.push({ name: (wrapped[1] + ' ' + continuation + extraContinuation).trim(), page: Number(pageMatch[1]) });
+        const name = (wrapped[1] + ' ' + continuation + extraContinuation).trim();\n        const page = Number(pageMatch[1]);\n        lessonStarts.push({ name, page, key: `${page}:${name}` });
         index += extraContinuation ? 2 : 1;
       }
     }
@@ -336,7 +336,7 @@ export async function importFromPdf(
       if (lesson.page <= pageNumber) active = lesson;
       else break;
     }
-    return active?.name ?? null;
+    return active;
   };
   // Parse the joined document, not isolated pages. This lets a question stem,
   // its options, and image captions continue across physical PDF page breaks.
@@ -349,7 +349,7 @@ export async function importFromPdf(
     pageOffsets.push({ start: runningOffset, end: runningOffset + flatPage.length, page: page.pageNumber, ocr: page.ocr });
     runningOffset += flatPage.length + 1;
   }
-  const rawQuestions: (ParsedQuestion & { pageNumber: number; ocr: boolean; chapterName: string | null })[] = [];
+  const rawQuestions: (ParsedQuestion & { pageNumber: number; ocr: boolean; chapterName: string | null; lessonKey: string | null })[] = [];
   const allQuestions = parseQuestionsFromText(fullText, source);
   let searchFrom = 0;
   for (const question of allQuestions) {
@@ -364,7 +364,7 @@ export async function importFromPdf(
       ...question,
       pageNumber: sourcePage.page,
       ocr: sourcePage.ocr,
-      chapterName: chapterForPage(sourcePage.page),
+      chapterName: lessonForPage(sourcePage.page)?.name ?? null,\n      lessonKey: lessonForPage(sourcePage.page)?.key ?? null,
       imageUrls: pages.find((page) => page.pageNumber === sourcePage.page)?.imageDataUrl
         ? [pages.find((page) => page.pageNumber === sourcePage.page)!.imageDataUrl!]
         : [],
@@ -375,8 +375,8 @@ export async function importFromPdf(
   // This supports chapter-wise numbering resets without cross-linking Q1 in two chapters.
   const questionCounts = new Map<string, number>();
   for (const question of rawQuestions) {
-    if (question.questionNumber != null && question.chapterName) {
-      const key = question.chapterName + '::' + question.questionNumber;
+    if (question.questionNumber != null && question.lessonKey) {
+      const key = question.lessonKey + '::' + question.questionNumber;
       questionCounts.set(key, (questionCounts.get(key) ?? 0) + 1);
     }
   }
@@ -386,8 +386,8 @@ export async function importFromPdf(
       ? '' : question.chapterName + '::' + question.questionNumber;
     const occurrence = key ? (questionOccurrences.get(key) ?? 0) : 0;
     if (key) questionOccurrences.set(key, occurrence + 1);
-    const solutionEntries = question.chapterName ? (solutionsByLesson.get(question.chapterName) ?? []) : [];
-    const tableEntries = question.chapterName ? (answerTablesByLesson.get(question.chapterName) ?? []) : [];
+    const solutionEntries = question.lessonKey ? (solutionsByLesson.get(question.lessonKey) ?? []) : [];
+    const tableEntries = question.lessonKey ? (answerTablesByLesson.get(question.lessonKey) ?? []) : [];
     const solutionIndexes = question.questionNumber == null ? [] : solutionEntries
       .map((entry, index) => entry.questionNumber === question.questionNumber ? index : -1)
       .filter((index) => index >= 0);
