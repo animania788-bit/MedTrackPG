@@ -276,10 +276,25 @@ export async function importFromPdf(
   // Use the PDF's opening contents pages as the authoritative lesson index.
   // This document labels lessons by page ranges rather than repeating "Chapter N".
   const lessonStarts: { page: number; name: string }[] = [];
-  for (const page of pages.filter((item) => item.pageNumber >= 2 && item.pageNumber <= 6)) {
-    for (const line of page.text.split('\n')) {
-      const match = line.match(/^\s*\d+\s*[.)]\s*(.{2,140}?)\s+(\d{1,4})\s*$/);
-      if (match) lessonStarts.push({ name: match[1].trim().replace(/\s+/g, ' '), page: Number(match[2]) });
+  const contentsLines = pages
+    .filter((item) => item.pageNumber >= 2 && item.pageNumber <= 6)
+    .flatMap((item) => item.text.split('\n'));
+  for (let index = 0; index < contentsLines.length; index++) {
+    const line = contentsLines[index].trim();
+    const complete = line.match(/^\d+\s*[.)]\s*(.{2,140}?)\s+(\d{1,4})\s*$/);
+    if (complete) {
+      lessonStarts.push({ name: complete[1].trim().replace(/\s+/g, ' '), page: Number(complete[2]) });
+      continue;
+    }
+    const wrapped = line.match(/^\d+\s*[.)]\s*(.{2,140})$/);
+    if (wrapped) {
+      const next = (contentsLines[index + 1] ?? '').trim();
+      const pageMatch = next.match(/^(\d{1,4})\b/) ?? next.match(/\b(\d{1,4})\s*$/);
+      if (pageMatch) {
+        const continuation = next.replace(/^\d{1,4}\s*/, '').replace(/\s+\d{1,4}\s*$/, '');
+        lessonStarts.push({ name: (wrapped[1] + ' ' + continuation).trim(), page: Number(pageMatch[1]) });
+        index++;
+      }
     }
   }
   lessonStarts.sort((a, b) => a.page - b.page);
