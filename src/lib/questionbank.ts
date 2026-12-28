@@ -269,20 +269,29 @@ export async function importFromPdf(
     tableOccurrences.set(entry.questionNumber, list);
   }
 
-  // Chapter labels are taken only from explicit chapter/unit headings. This avoids
-  // guessing a chapter from ordinary uppercase lines or clinical question text.
-  const chapterHeading = /^\s*(?:CHAPTER|CH\.?|UNIT|SECTION)\s*(?:NO\.?\s*)?\d+[\s.:)\-–—]+(.{2,100})\s*$/i;
-  let currentChapter: string | null = null;
+  // Use the PDF's opening contents pages as the authoritative lesson index.
+  // This document labels lessons by page ranges rather than repeating "Chapter N".
+  const lessonStarts: { page: number; name: string }[] = [];
+  for (const page of pages.filter((item) => item.pageNumber >= 2 && item.pageNumber <= 6)) {
+    for (const line of page.text.split('\n')) {
+      const match = line.match(/^\s*\d+\s*[.)]\s*(.{2,140}?)\s{2,}(\d{1,4})\s*$/);
+      if (match) lessonStarts.push({ name: match[1].trim().replace(/\s+/g, ' '), page: Number(match[2]) });
+    }
+  }
+  lessonStarts.sort((a, b) => a.page - b.page);
+  const chapterForPage = (pageNumber: number): string | null => {
+    let active: { page: number; name: string } | undefined;
+    for (const lesson of lessonStarts) {
+      if (lesson.page <= pageNumber) active = lesson;
+      else break;
+    }
+    return active?.name ?? null;
+  };
   const rawQuestions: (ParsedQuestion & { pageNumber: number; ocr: boolean; chapterName: string | null })[] = [];
   for (const page of pages) {
-    const pageLines = page.text.split('\n');
-    for (const line of pageLines) {
-      const match = line.match(chapterHeading);
-      if (match?.[1]) currentChapter = match[1].trim().replace(/[.:\s]+$/, '');
-    }
     const parsedOnPage = parseQuestionsFromText(page.text, source);
     for (const question of parsedOnPage) {
-      rawQuestions.push({ ...question, pageNumber: page.pageNumber, ocr: page.ocr, chapterName: currentChapter });
+      rawQuestions.push({ ...question, pageNumber: page.pageNumber, ocr: page.ocr, chapterName: chapterForPage(page.pageNumber) });
     }
   }
 
