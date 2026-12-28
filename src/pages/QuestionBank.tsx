@@ -35,6 +35,7 @@ export default function QuestionBank() {
   const { subjects } = useStore();
   const [questions, setQuestions] = useState<QuestionBankItem[] | null>(null);
   const [importing, setImporting] = useState(false);
+  const [importProgress, setImportProgress] = useState<{ processed: number; total: number }>({ processed: 0, total: 0 });
   const [importResult, setImportResult] = useState<ImportSummary | null>(null);
   const [search, setSearch] = useState('');
   const [filterSubject, setFilterSubject] = useState('all');
@@ -84,6 +85,7 @@ export default function QuestionBank() {
 
   const handleFile = async (file: File) => {
     setImporting(true);
+    setImportProgress({ processed: 0, total: 0 });
     setImportResult(null);
     try {
       const source: QuestionSource = window.confirm(
@@ -94,7 +96,11 @@ export default function QuestionBank() {
       const useOcr = window.confirm(
         'Is this a scanned PDF (images rather than selectable text)?\n\nOK = run OCR (slower)\nCancel = text extraction only',
       );
-      const summary = await importFromPdf(file, source, { useOcr, subjectId: null });
+      const summary = await importFromPdf(file, source, {
+        useOcr,
+        subjectId: null,
+        onProgress: (processed, total) => setImportProgress({ processed, total }),
+      });
       setImportResult(summary);
       await refresh();
     } catch (error) {
@@ -106,6 +112,7 @@ export default function QuestionBank() {
       });
     } finally {
       setImporting(false);
+      setImportProgress({ processed: 0, total: 0 });
       if (fileRef.current) fileRef.current.value = '';
     }
   };
@@ -278,8 +285,25 @@ export default function QuestionBank() {
         />
         <button className="btn-primary" disabled={importing} onClick={() => fileRef.current?.click()}>
           {importing ? <Loader2 size={16} className="inline animate-spin" /> : <Upload size={16} className="inline" />}
-          {importing ? ' Importing…' : ' Choose PDF to import'}
+          {importing
+            ? importProgress.total
+              ? ` Extracting pages ${importProgress.processed.toLocaleString()} / ${importProgress.total.toLocaleString()}…`
+              : ' Preparing PDF…'
+            : ' Choose PDF to import'}
         </button>
+        {importing && importProgress.total > 0 && (
+          <div className="mt-3 space-y-1" role="status" aria-live="polite">
+            <div className="h-2 overflow-hidden rounded-full bg-slate-200 dark:bg-slate-700">
+              <div
+                className="h-full rounded-full bg-sky-600 transition-[width]"
+                style={{ width: `${Math.min(100, (importProgress.processed / importProgress.total) * 100)}%` }}
+              />
+            </div>
+            <p className="text-xs text-slate-500">
+              PDF text extraction: {Math.round((importProgress.processed / importProgress.total) * 100)}%. Keep this page open.
+            </p>
+          </div>
+        )}
         {importResult && (
           <div className="rounded-xl bg-slate-50 p-3 text-sm dark:bg-slate-800/60">
             <p className="font-semibold">
