@@ -34,6 +34,7 @@ async function ocrPage(canvas: HTMLCanvasElement): Promise<string> {
 async function extractPdfPagesWithOcr(
   file: File,
   useOcr: boolean,
+  onProgress?: (processed: number, total: number) => void,
 ): Promise<{ pages: { pageNumber: number; text: string; ocr: boolean; imageDataUrl?: string }[]; ocrSkippedPages: number }> {
   const { GlobalWorkerOptions, getDocument, OPS } = await import('pdfjs-dist');
   GlobalWorkerOptions.workerSrc = new URL('pdfjs-dist/build/pdf.worker.min.mjs', import.meta.url).toString();
@@ -52,13 +53,17 @@ async function extractPdfPagesWithOcr(
         'str' in item && typeof item.str === 'string' && 'transform' in item && Array.isArray(item.transform)
       );
       const lineGroups: { y: number; x: number; parts: { x: number; text: string }[] }[] = [];
+      const lineBuckets = new Map<number, (typeof lineGroups)[number]>();
       for (const item of textItems) {
         const y = Math.round(item.transform[5] * 2) / 2;
         const x = item.transform[4] ?? 0;
-        let group = lineGroups.find((candidate) => Math.abs(candidate.y - y) <= 2);
+        const bucket = Math.round(y * 2);
+        let group: (typeof lineGroups)[number] | undefined;
+        for (let offset = -4; offset <= 4 && !group; offset++) group = lineBuckets.get(bucket + offset);
         if (!group) {
           group = { y, x, parts: [] };
           lineGroups.push(group);
+          lineBuckets.set(bucket, group);
         }
         group.parts.push({ x, text: item.str });
       }
@@ -93,7 +98,7 @@ async function extractPdfPagesWithOcr(
         }
       }
       let imageDataUrl: string | undefined;
-      if (text) {
+      if (text && /^\s*(?:Q(?:uestion)?\s*)?\d+\s*[.)]\s+\S/m.test(text)) {
         try {
           const operatorList = await page.getOperatorList();
           const imageOps = new Set([
@@ -125,6 +130,7 @@ async function extractPdfPagesWithOcr(
         pages.push({ pageNumber, text, ocr, imageDataUrl });
       } else if (useOcr && !shouldOcrPage) ocrSkippedPages++;
       page.cleanup();
+      if (pageNumber % 5 === 0 || pageNumber === maxPage) onProgress?.(pageNumber, maxPage);
     }
   } finally {
     await pdf.destroy();
@@ -283,9 +289,9 @@ export function fingerprintQuestion(question: string, options: string[]): string
 export async function importFromPdf(
   file: File,
   source: QuestionSource,
-  options: { useOcr: boolean; subjectId?: string | null },
+  options: { useOcr: boolean; subjectId?: string | null; onProgress?: (processed: number, total: number) => void },
 ): Promise<ImportSummary> {
-  const { pages, ocrSkippedPages } = await extractPdfPagesWithOcr(file, options.useOcr);
+  const { pages, ocrSkippedPages } = await extractPdfPagesWithOcr(file, options.useOcr, options.onProgress);
   const fullText = pages.map((page) => page.text).join('\n\n');
   // Use the PDF's opening contents pages as the authoritative lesson index.
   // This document labels lessons by page ranges rather than repeating "Chapter N".
