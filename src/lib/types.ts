@@ -217,6 +217,7 @@ export interface QuestionBankItem {
   sourceDocumentId?: string | null;
   sourceDocumentName?: string | null;
   sourcePage?: number | null;
+  chapterName?: string | null;
   imageUrls?: string[];
   ocrUsed?: boolean;
   needsVerification?: boolean;
