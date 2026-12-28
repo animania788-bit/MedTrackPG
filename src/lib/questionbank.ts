@@ -289,23 +289,6 @@ export async function importFromPdf(
 ): Promise<ImportSummary> {
   const { pages, ocrSkippedPages } = await extractPdfPagesWithOcr(file, options.useOcr);
   const fullText = pages.map((page) => page.text).join('\n\n');
-  const solutionEntries = parseEndSolutionEntries(fullText);
-  const answerTableEntries = parseCorrectAnswerTableEntries(fullText);
-  const solutionOccurrences = new Map<number, number[]>();
-  for (let index = 0; index < solutionEntries.length; index++) {
-    const entry = solutionEntries[index];
-    const list = solutionOccurrences.get(entry.questionNumber) ?? [];
-    list.push(index);
-    solutionOccurrences.set(entry.questionNumber, list);
-  }
-  const tableOccurrences = new Map<number, number[]>();
-  for (let index = 0; index < answerTableEntries.length; index++) {
-    const entry = answerTableEntries[index];
-    const list = tableOccurrences.get(entry.questionNumber) ?? [];
-    list.push(index);
-    tableOccurrences.set(entry.questionNumber, list);
-  }
-
   // Use the PDF's opening contents pages as the authoritative lesson index.
   // This document labels lessons by page ranges rather than repeating "Chapter N".
   const lessonStarts: { page: number; name: string }[] = [];
@@ -333,6 +316,20 @@ export async function importFromPdf(
     }
   }
   lessonStarts.sort((a, b) => a.page - b.page);
+
+  // Scope each answer key and its detailed solutions to its own indexed lesson.
+  const solutionsByLesson = new Map<string, ReturnType<typeof parseEndSolutionEntries>>();
+  const answerTablesByLesson = new Map<string, ReturnType<typeof parseCorrectAnswerTableEntries>>();
+  for (let index = 0; index < lessonStarts.length; index++) {
+    const lesson = lessonStarts[index];
+    const nextPage = lessonStarts[index + 1]?.page ?? Number.POSITIVE_INFINITY;
+    const lessonText = pages
+      .filter((page) => page.pageNumber >= lesson.page && page.pageNumber < nextPage)
+      .map((page) => page.text)
+      .join('\\n\\n');
+    solutionsByLesson.set(lesson.name, parseEndSolutionEntries(lessonText));
+    answerTablesByLesson.set(lesson.name, parseCorrectAnswerTableEntries(lessonText));
+  }
   const chapterForPage = (pageNumber: number): string | null => {
     let active: { page: number; name: string } | undefined;
     for (const lesson of lessonStarts) {
@@ -376,26 +373,34 @@ export async function importFromPdf(
 
   // Match the nth occurrence of a question number to the nth solution occurrence.
   // This supports chapter-wise numbering resets without cross-linking Q1 in two chapters.
-  const questionCounts = new Map<number, number>();
+  const questionCounts = new Map<string, number>();
   for (const question of rawQuestions) {
-    if (question.questionNumber != null) questionCounts.set(question.questionNumber, (questionCounts.get(question.questionNumber) ?? 0) + 1);
+    if (question.questionNumber != null && question.chapterName) {
+      const key = question.chapterName + '::' + question.questionNumber;
+      questionCounts.set(key, (questionCounts.get(key) ?? 0) + 1);
+    }
   }
-  const questionOccurrences = new Map<number, number>();
+  const questionOccurrences = new Map<string, number>();
   const parsed = rawQuestions.map((question) => {
-    const occurrence = question.questionNumber == null ? 0 : (questionOccurrences.get(question.questionNumber) ?? 0);
-    if (question.questionNumber != null) questionOccurrences.set(question.questionNumber, occurrence + 1);
-    const solutionIndexes = question.questionNumber == null ? [] : (solutionOccurrences.get(question.questionNumber) ?? []);
-    const tableIndexes = question.questionNumber == null ? [] : (tableOccurrences.get(question.questionNumber) ?? []);
-    // Match only when the extracted question count and answer-key count agree.
-    // This avoids shifting answers when one question was missed by extraction.
-    const solutionIndex = question.questionNumber != null &&
-      questionCounts.get(question.questionNumber) === solutionIndexes.length
+    const key = question.questionNumber == null || !question.chapterName
+      ? '' : question.chapterName + '::' + question.questionNumber;
+    const occurrence = key ? (questionOccurrences.get(key) ?? 0) : 0;
+    if (key) questionOccurrences.set(key, occurrence + 1);
+    const solutionEntries = question.chapterName ? (solutionsByLesson.get(question.chapterName) ?? []) : [];
+    const tableEntries = question.chapterName ? (answerTablesByLesson.get(question.chapterName) ?? []) : [];
+    const solutionIndexes = question.questionNumber == null ? [] : solutionEntries
+      .map((entry, index) => entry.questionNumber === question.questionNumber ? index : -1)
+      .filter((index) => index >= 0);
+    const tableIndexes = question.questionNumber == null ? [] : tableEntries
+      .map((entry, index) => entry.questionNumber === question.questionNumber ? index : -1)
+      .filter((index) => index >= 0);
+    // Never shift answers within a lesson if one MCQ was not extracted.
+    const solutionIndex = key && questionCounts.get(key) === solutionIndexes.length
       ? solutionIndexes[occurrence] : undefined;
-    const tableIndex = question.questionNumber != null &&
-      questionCounts.get(question.questionNumber) === tableIndexes.length
+    const tableIndex = key && questionCounts.get(key) === tableIndexes.length
       ? tableIndexes[occurrence] : undefined;
     const solution = solutionIndex == null ? undefined : solutionEntries[solutionIndex];
-    const tableAnswer = tableIndex == null ? undefined : answerTableEntries[tableIndex];
+    const tableAnswer = tableIndex == null ? undefined : tableEntries[tableIndex];
     const recoveredIndex = solution?.correctIndex ?? tableAnswer?.correctIndex;
     const matched = recoveredIndex != null && recoveredIndex >= 0;
     return {
