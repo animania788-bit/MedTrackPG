@@ -103,7 +103,9 @@ async function extractPdfPagesWithOcr(
             OPS.paintImageMaskXObject,
             OPS.paintImageXObjectRepeat,
           ].filter((value) => typeof value === 'number'));
-          const containsImage = operatorList.fnArray.some((fn) => imageOps.has(fn));
+          const containsImage = operatorList.fnArray.some((fn) => imageOps.has(fn)) &&
+            /^\\s*\\d{1,3}\\s*[.)]\\s+\\S/m.test(text) &&
+            !/Correct\\s+Answers?\\b/i.test(text);
           if (containsImage) {
             const baseViewport = page.getViewport({ scale: 1 });
             const scale = Math.min(1.25, 1000 / baseViewport.width);
