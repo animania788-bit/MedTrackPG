@@ -278,7 +278,7 @@ export async function importFromPdf(
   const lessonStarts: { page: number; name: string }[] = [];
   for (const page of pages.filter((item) => item.pageNumber >= 2 && item.pageNumber <= 6)) {
     for (const line of page.text.split('\n')) {
-      const match = line.match(/^\s*\d+\s*[.)]\s*(.{2,140}?)\s{2,}(\d{1,4})\s*$/);
+      const match = line.match(/^\s*\d+\s*[.)]\s*(.{2,140}?)\s+(\d{1,4})\s*$/);
       if (match) lessonStarts.push({ name: match[1].trim().replace(/\s+/g, ' '), page: Number(match[2]) });
     }
   }
