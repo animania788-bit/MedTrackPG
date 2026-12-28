@@ -60,3 +60,44 @@
     scrollbar-width: none;
   }
 }
+
+
+/* Interface polish: tactile controls, clearer focus states and restrained motion. */
+@layer base {
+  :focus-visible {
+    outline: 3px solid rgb(13 148 136 / 55%);
+    outline-offset: 3px;
+  }
+  button, a, input, select, textarea {
+    -webkit-tap-highlight-color: transparent;
+  }
+  button {
+    touch-action: manipulation;
+  }
+  ::selection {
+    background: rgb(20 184 166 / 22%);
+  }
+  @media (prefers-reduced-motion: no-preference) {
+    main > * {
+      animation: medtrack-enter 240ms ease-out both;
+    }
+    .card {
+      transition: border-color 180ms ease, box-shadow 180ms ease, transform 180ms ease;
+    }
+    .card:focus-within {
+      border-color: rgb(20 184 166 / 55%);
+    }
+  }
+}
+@keyframes medtrack-enter {
+  from { opacity: 0; transform: translateY(5px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after {
+    scroll-behavior: auto !important;
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+  }
+}
