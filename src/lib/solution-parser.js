@@ -27,7 +27,8 @@ export function parseEndSolutionEntries(text) {
     const answerLineEnd = block.indexOf(answer[0]) + answer[0].length;
     const answerText = block.slice(answerLineEnd).split(/\n/)[0].trim();
     const explanationMatch = block.match(/(?:Explanation|Rationale|Discussion)\s*[:-]?\s*([\s\S]*)/i);
-    const explanation = explanationMatch?.[1]?.trim().replace(/\s+/g, ' ') ?? '';
+    const explanation = explanationMatch?.[1]?.trim().replace(/\s+/g, ' ')
+      ?? block.slice(answerLineEnd).trim().replace(/^\s*[-:.)]\s*/, '').replace(/\s+/g, ' ');
     entries.push({ questionNumber, correctIndex, explanation, answerText });
   }
   return entries;
