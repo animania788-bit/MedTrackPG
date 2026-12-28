@@ -17,7 +17,7 @@ export function parseEndSolutionEntries(text) {
     const start = starts[i].index ?? 0;
     const end = i + 1 < starts.length ? (starts[i + 1].index ?? normalized.length) : normalized.length;
     const block = normalized.slice(start, end);
-    const answer = block.match(/(?:Correct\s+Answers?|Correct\s+Options?|Right\s+Answer|Answer\s+Option|Answer|Ans\.?|Key)\s*[:.)-]?\s*(?:\(?([A-D])\)?\s*[).:-]?|([1-4])\s*[).:-]?)/i);
+    const answer = block.match(/(?:Correct\s+Answers?|Correct\s+Option(?:s)?|Right\s+Answer|Answer\s+Option|Answer|Ans\.?|Key)\s*[:.)-]?\s*(?:\(?([A-D])\)?\s*[).:-]?|([1-4])\s*[).:-]?)/i);
     if (!answer) continue;
 
     const letter = (answer[1] || String.fromCharCode(64 + Number(answer[2]))).toUpperCase();
