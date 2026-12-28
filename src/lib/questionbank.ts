@@ -292,8 +292,10 @@ export async function importFromPdf(
       const pageMatch = next.match(/^(\d{1,4})\b/) ?? next.match(/\b(\d{1,4})\s*$/);
       if (pageMatch) {
         const continuation = next.replace(/^\d{1,4}\s*/, '').replace(/\s+\d{1,4}\s*$/, '');
-        lessonStarts.push({ name: (wrapped[1] + ' ' + continuation).trim(), page: Number(pageMatch[1]) });
-        index++;
+        const following = (contentsLines[index + 2] ?? '').trim();
+        const extraContinuation = /^(?:and|of|the|in|for|to)\b/i.test(following) ? ' ' + following : '';
+        lessonStarts.push({ name: (wrapped[1] + ' ' + continuation + extraContinuation).trim(), page: Number(pageMatch[1]) });
+        index += extraContinuation ? 2 : 1;
       }
     }
   }
@@ -315,7 +317,7 @@ export async function importFromPdf(
     const flatPage = page.text.replace(/\s+/g, ' ').trim();
     if (!flatPage) continue;
     pageOffsets.push({ start: runningOffset, end: runningOffset + flatPage.length, page: page.pageNumber, ocr: page.ocr });
-    runningOffset += flatPage.length + 2;
+    runningOffset += flatPage.length + 1;
   }
   const rawQuestions: (ParsedQuestion & { pageNumber: number; ocr: boolean; chapterName: string | null })[] = [];
   const allQuestions = parseQuestionsFromText(fullText, source);
