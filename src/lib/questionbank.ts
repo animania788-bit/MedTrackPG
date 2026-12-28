@@ -279,13 +279,21 @@ export async function importFromPdf(
 
   // Match the nth occurrence of a question number to the nth solution occurrence.
   // This supports chapter-wise numbering resets without cross-linking Q1 in two chapters.
+  const questionCounts = new Map<number, number>();
+  for (const question of rawQuestions) {
+    if (question.questionNumber != null) questionCounts.set(question.questionNumber, (questionCounts.get(question.questionNumber) ?? 0) + 1);
+  }
   const questionOccurrences = new Map<number, number>();
   const parsed = rawQuestions.map((question) => {
     const occurrence = question.questionNumber == null ? 0 : (questionOccurrences.get(question.questionNumber) ?? 0);
     if (question.questionNumber != null) questionOccurrences.set(question.questionNumber, occurrence + 1);
-    const solutionIndex = question.questionNumber == null
-      ? undefined
-      : solutionOccurrences.get(question.questionNumber)?.[occurrence];
+    const solutionIndexes = question.questionNumber == null ? [] : (solutionOccurrences.get(question.questionNumber) ?? []);
+    // Only use occurrence-order matching if every repeated question number was
+    // extracted and the answer key has the same number of entries. If extraction
+    // missed one question, leave the ambiguous answers unassigned instead of shifting.
+    const safeRepeatedMatch = question.questionNumber != null &&
+      questionCounts.get(question.questionNumber) === solutionIndexes.length;
+    const solutionIndex = safeRepeatedMatch ? solutionIndexes[occurrence] : undefined;
     const solution = solutionIndex == null ? undefined : solutionEntries[solutionIndex];
     const matched = Boolean(solution);
     return {
