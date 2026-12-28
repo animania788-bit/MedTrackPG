@@ -300,9 +300,12 @@ export async function importFromPdf(
   }
   const rawQuestions: (ParsedQuestion & { pageNumber: number; ocr: boolean; chapterName: string | null })[] = [];
   const allQuestions = parseQuestionsFromText(fullText, source);
+  let searchFrom = 0;
   for (const question of allQuestions) {
     const anchor = question.question.replace(/\s+/g, ' ').slice(0, 100);
-    const position = flattenedText.indexOf(anchor);
+    const foundAt = flattenedText.indexOf(anchor, searchFrom);
+    const position = foundAt >= 0 ? foundAt : flattenedText.indexOf(anchor);
+    if (position >= 0) searchFrom = position + anchor.length;
     const sourcePage = pageOffsets.find((item) => position >= item.start && position <= item.end)
       ?? pageOffsets[0];
     if (!sourcePage) continue;
