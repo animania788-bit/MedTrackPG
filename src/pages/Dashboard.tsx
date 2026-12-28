@@ -31,7 +31,7 @@ const TYPE_META: Record<ScheduleTask['type'], { icon: typeof Play; label: string
   anki: { icon: Brain, label: 'Flashcards' },
 };
 
-export default function Dashboard({ todayTasks, onOpenSchedule }: { todayTasks: ScheduleTask[]; onOpenSchedule: () => void }) {
+export default function Dashboard({ todayTasks, onOpenSchedule, onOpenQuestionBank, onOpenFocus, onOpenAIStudy }: { todayTasks: ScheduleTask[]; onOpenSchedule: () => void; onOpenQuestionBank: () => void; onOpenFocus: () => void; onOpenAIStudy: () => void }) {
   const { subjects, lectures, sessions, settings, completeTask, postponeTask } = useStore();
   const [savedMCQs, setSavedMCQs] = useState<GeneratedMCQ[]>([]);
   const [guardStatus, setGuardStatus] = useState<AppGuardStatus | null>(null);
@@ -135,6 +135,24 @@ export default function Dashboard({ todayTasks, onOpenSchedule }: { todayTasks: 
           <span className="text-[10px] font-medium text-rose-400">days</span>
         </div>
       </header>
+
+      <section aria-label="Quick study actions" className="grid grid-cols-3 gap-2">
+        <button onClick={onOpenQuestionBank} className="group flex min-w-0 flex-col items-start gap-2 rounded-2xl border border-teal-100 bg-gradient-to-br from-teal-50 to-white p-3 text-left shadow-sm transition-all hover:-translate-y-0.5 hover:border-teal-300 hover:shadow-md active:scale-[0.98] dark:border-teal-900/70 dark:from-teal-950/60 dark:to-slate-900">
+          <span className="flex h-9 w-9 items-center justify-center rounded-xl bg-teal-600 text-white shadow-sm"><ListChecks size={19} /></span>
+          <span className="text-xs font-extrabold text-slate-800 dark:text-slate-100">Practice MCQs</span>
+          <span className="text-[10px] leading-tight text-slate-500 dark:text-slate-400">Question bank</span>
+        </button>
+        <button onClick={onOpenFocus} className="group flex min-w-0 flex-col items-start gap-2 rounded-2xl border border-sky-100 bg-gradient-to-br from-sky-50 to-white p-3 text-left shadow-sm transition-all hover:-translate-y-0.5 hover:border-sky-300 hover:shadow-md active:scale-[0.98] dark:border-sky-900/70 dark:from-sky-950/50 dark:to-slate-900">
+          <span className="flex h-9 w-9 items-center justify-center rounded-xl bg-sky-600 text-white shadow-sm"><Timer size={19} /></span>
+          <span className="text-xs font-extrabold text-slate-800 dark:text-slate-100">Focus now</span>
+          <span className="text-[10px] leading-tight text-slate-500 dark:text-slate-400">Start a session</span>
+        </button>
+        <button onClick={onOpenAIStudy} className="group flex min-w-0 flex-col items-start gap-2 rounded-2xl border border-violet-100 bg-gradient-to-br from-violet-50 to-white p-3 text-left shadow-sm transition-all hover:-translate-y-0.5 hover:border-violet-300 hover:shadow-md active:scale-[0.98] dark:border-violet-900/70 dark:from-violet-950/50 dark:to-slate-900">
+          <span className="flex h-9 w-9 items-center justify-center rounded-xl bg-violet-600 text-white shadow-sm"><Sparkles size={19} /></span>
+          <span className="text-xs font-extrabold text-slate-800 dark:text-slate-100">AI Study</span>
+          <span className="text-[10px] leading-tight text-slate-500 dark:text-slate-400">Study tools</span>
+        </button>
+      </section>
 
       {/* Progress ring + hours */}
       <div className="card flex items-center gap-5 p-5">
