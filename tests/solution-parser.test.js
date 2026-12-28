@@ -76,3 +76,33 @@ Rationale - The fourth option is correct.
   assert.equal(entries[0].correctIndex, 3);
   assert.equal(entries[0].explanation, 'The fourth option is correct.');
 });
+
+test('parses compact correct-answer tables with letter and numeric options', async () => {
+  const { parseCorrectAnswerTableEntries } = await import('../src/lib/solution-parser.js');
+  const entries = parseCorrectAnswerTableEntries(`
+Correct Answers
+Question 1    4
+Question 2    B
+Q. 3 - C
+4. A
+5) 2
+`);
+  assert.deepEqual(entries, [
+    { questionNumber: 1, correctIndex: 3 },
+    { questionNumber: 2, correctIndex: 1 },
+    { questionNumber: 3, correctIndex: 2 },
+    { questionNumber: 4, correctIndex: 0 },
+    { questionNumber: 5, correctIndex: 1 },
+  ]);
+});
+
+test('does not read unrelated numbered prose as an answer table', async () => {
+  const { parseCorrectAnswerTableEntries } = await import('../src/lib/solution-parser.js');
+  const entries = parseCorrectAnswerTableEntries(`
+Correct Answers
+Question 1 2
+Detailed Solutions
+Question 2 3
+`);
+  assert.deepEqual(entries, [{ questionNumber: 1, correctIndex: 1 }]);
+});
