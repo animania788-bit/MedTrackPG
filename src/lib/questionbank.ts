@@ -368,7 +368,8 @@ export async function importFromPdf(
       ...question,
       pageNumber: sourcePage.page,
       ocr: sourcePage.ocr,
-      chapterName: lessonForPage(sourcePage.page)?.name ?? null,\n      lessonKey: lessonForPage(sourcePage.page)?.key ?? null,
+      chapterName: lessonForPage(sourcePage.page)?.name ?? null,
+      lessonKey: lessonForPage(sourcePage.page)?.key ?? null,
       imageUrls: pages.find((page) => page.pageNumber === sourcePage.page)?.imageDataUrl
         ? [pages.find((page) => page.pageNumber === sourcePage.page)!.imageDataUrl!]
         : [],
@@ -386,8 +387,8 @@ export async function importFromPdf(
   }
   const questionOccurrences = new Map<string, number>();
   const parsed = rawQuestions.map((question) => {
-    const key = question.questionNumber == null || !question.chapterName
-      ? '' : question.chapterName + '::' + question.questionNumber;
+    const key = question.questionNumber == null || !question.lessonKey
+      ? '' : question.lessonKey + '::' + question.questionNumber;
     const occurrence = key ? (questionOccurrences.get(key) ?? 0) : 0;
     if (key) questionOccurrences.set(key, occurrence + 1);
     const solutionEntries = question.lessonKey ? (solutionsByLesson.get(question.lessonKey) ?? []) : [];
