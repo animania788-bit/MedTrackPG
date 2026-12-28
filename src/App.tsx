@@ -113,7 +113,7 @@ function Shell() {
       </header>
 
       <main className="flex-1 p-4 pb-28 pt-5">
-        {tab === 'dashboard' && <Dashboard todayTasks={todayTasks} onOpenSchedule={() => openTab('schedule')} />}
+        {tab === 'dashboard' && <Dashboard todayTasks={todayTasks} onOpenSchedule={() => openTab('schedule')} onOpenQuestionBank={() => openTab('qbank')} onOpenFocus={() => openTab('focus')} onOpenAIStudy={() => openTab('ai')} />}
         {tab === 'schedule' && <MySchedule />}
         {tab === 'lectures' && <Lectures />}
         {tab === 'focus' && <Focus />}
