@@ -310,7 +310,7 @@ export async function importFromPdf(
   };
   // Parse the joined document, not isolated pages. This lets a question stem,
   // its options, and image captions continue across physical PDF page breaks.
-  const flattenedText = fullText.replace(/\s+/g, ' ');
+  const flattenedText = pages.map((page) => page.text.replace(/\s+/g, ' ').trim()).filter(Boolean).join(' ');
   const pageOffsets: { start: number; end: number; page: number; ocr: boolean }[] = [];
   let runningOffset = 0;
   for (const page of pages) {
