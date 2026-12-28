@@ -419,6 +419,15 @@ export default function QuestionBank() {
                   </div>
                 </div>
                 <p className="text-sm font-semibold">{item.question}</p>
+                {item.imageUrls?.map((imageUrl, imageIndex) => (
+                  <img
+                    key={imageIndex}
+                    src={imageUrl}
+                    alt={\`PDF question illustration \${imageIndex + 1}\`}
+                    loading="lazy"
+                    className="max-h-72 w-full rounded-xl border border-slate-200 bg-white object-contain dark:border-slate-700"
+                  />
+                ))}
                 <div className="space-y-2">
                   {item.options.map((opt, idx) => {
                     const selected = selectedAnswers[item.id] === idx;
