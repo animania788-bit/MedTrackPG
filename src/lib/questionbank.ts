@@ -34,11 +34,11 @@ async function ocrPage(canvas: HTMLCanvasElement): Promise<string> {
 async function extractPdfPagesWithOcr(
   file: File,
   useOcr: boolean,
-): Promise<{ pages: { pageNumber: number; text: string; ocr: boolean }[]; ocrSkippedPages: number }> {
-  const { GlobalWorkerOptions, getDocument } = await import('pdfjs-dist');
+): Promise<{ pages: { pageNumber: number; text: string; ocr: boolean; imageDataUrl?: string }[]; ocrSkippedPages: number }> {
+  const { GlobalWorkerOptions, getDocument, OPS } = await import('pdfjs-dist');
   GlobalWorkerOptions.workerSrc = new URL('pdfjs-dist/build/pdf.worker.min.mjs', import.meta.url).toString();
   const pdf = await getDocument({ data: await file.arrayBuffer() }).promise;
-  const pages: { pageNumber: number; text: string; ocr: boolean }[] = [];
+  const pages: { pageNumber: number; text: string; ocr: boolean; imageDataUrl?: string }[] = [];
   let ocrSkippedPages = 0;
   try {
     const maxPage = pdf.numPages;
@@ -92,8 +92,38 @@ async function extractPdfPagesWithOcr(
           // leave text empty; flagged below
         }
       }
-      if (text) pages.push({ pageNumber, text, ocr });
-      else if (useOcr && !shouldOcrPage) ocrSkippedPages++;
+      let imageDataUrl: string | undefined;
+      if (text) {
+        try {
+          const operatorList = await page.getOperatorList();
+          const imageOps = new Set([
+            OPS.paintImageXObject,
+            OPS.paintJpegXObject,
+            OPS.paintInlineImageXObject,
+            OPS.paintImageMaskXObject,
+            OPS.paintImageXObjectRepeat,
+          ].filter((value) => typeof value === 'number'));
+          const containsImage = operatorList.fnArray.some((fn) => imageOps.has(fn));
+          if (containsImage) {
+            const baseViewport = page.getViewport({ scale: 1 });
+            const scale = Math.min(1.25, 1000 / baseViewport.width);
+            const viewport = page.getViewport({ scale });
+            const canvas = document.createElement('canvas');
+            canvas.width = Math.ceil(viewport.width);
+            canvas.height = Math.ceil(viewport.height);
+            const ctx = canvas.getContext('2d');
+            if (ctx) {
+              await page.render({ canvasContext: ctx, viewport }).promise;
+              imageDataUrl = canvas.toDataURL('image/jpeg', 0.62);
+            }
+            canvas.width = 0;
+            canvas.height = 0;
+          }
+        } catch {
+          // Text questions remain importable if a page image cannot be rendered.
+        }
+        pages.push({ pageNumber, text, ocr, imageDataUrl });
+      } else if (useOcr && !shouldOcrPage) ocrSkippedPages++;
       page.cleanup();
     }
   } finally {
@@ -132,6 +162,7 @@ export interface ParsedQuestion {
   source: QuestionSource;
   questionNumber: number | null;
   chapterName: string | null;
+  imageUrls?: string[];
 }
 
 function parseQuestionBlock(block: string, source: QuestionSource): ParsedQuestion | null {
@@ -335,6 +366,9 @@ export async function importFromPdf(
       pageNumber: sourcePage.page,
       ocr: sourcePage.ocr,
       chapterName: chapterForPage(sourcePage.page),
+      imageUrls: pages.find((page) => page.pageNumber === sourcePage.page)?.imageDataUrl
+        ? [pages.find((page) => page.pageNumber === sourcePage.page)!.imageDataUrl!]
+        : [],
     });
   }
 
@@ -412,6 +446,7 @@ export async function importFromPdf(
       sourceDocumentName: file.name,
       sourcePage: q.pageNumber,
       chapterName: q.chapterName,
+      imageUrls: q.imageUrls,
       ocrUsed: q.ocr,
       needsVerification: flagged,
       verified: false,
