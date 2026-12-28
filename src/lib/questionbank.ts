@@ -98,10 +98,8 @@ async function extractPdfPagesWithOcr(
           const operatorList = await page.getOperatorList();
           const imageOps = new Set([
             OPS.paintImageXObject,
-            OPS.paintJpegXObject,
             OPS.paintInlineImageXObject,
             OPS.paintImageMaskXObject,
-            OPS.paintImageXObjectRepeat,
           ].filter((value) => typeof value === 'number'));
           const containsImage = operatorList.fnArray.some((fn) => imageOps.has(fn)) &&
             /^\s*\d{1,3}\s*[.)]\s+\S/m.test(text) &&
