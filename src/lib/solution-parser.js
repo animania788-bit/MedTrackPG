@@ -51,3 +51,27 @@ export function parseEndSolutions(text) {
   }
   return result;
 }
+
+
+/**
+ * Parse the compact "Correct Answers" table used by the Qbank PDF.
+ * Rows look like "Question 1    4". Preserve order; numbering resets by lesson.
+ * @param {string} text
+ * @returns {Array<{ questionNumber: number, correctIndex: number }>}
+ */
+export function parseCorrectAnswerTableEntries(text) {
+  const normalized = String(text ?? '').replace(/\r\n?/g, '\n');
+  const entries = [];
+  let inTable = false;
+  for (const line of normalized.split('\n')) {
+    if (/\bCorrect\s+Answers?\b/i.test(line)) { inTable = true; continue; }
+    if (!inTable) continue;
+    if (/\bSolution\s+for\s+Question\b/i.test(line)) { inTable = false; continue; }
+    const match = line.match(/\bQuestion\s*(\d+)\s+([1-4]|[A-D])\b/i);
+    if (!match) continue;
+    const value = match[2].toUpperCase();
+    const correctIndex = /^[1-4]$/.test(value) ? Number(value) - 1 : 'ABCD'.indexOf(value);
+    if (correctIndex >= 0 && correctIndex < 4) entries.push({ questionNumber: Number(match[1]), correctIndex });
+  }
+  return entries;
+}
