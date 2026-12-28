@@ -112,7 +112,7 @@ export function parseQuestionsFromText(text: string, source: QuestionSource): Pa
     .replace(/[“”]/g, '"')
     .replace(/['']/g, "'");
 
-  const blocks = normalized.split(/\n(?=\s*(?:Q(?:uestion)?\s*)?\d+\s*[.):])/);
+  const blocks = normalized.split(/\n(?=\s*(?:Q(?:uestion)?\s*)?\d+\s*[.):]\s+)/);
   const out: ParsedQuestion[] = [];
 
   for (const block of blocks) {
@@ -137,7 +137,7 @@ export interface ParsedQuestion {
 function parseQuestionBlock(block: string, source: QuestionSource): ParsedQuestion | null {
   const lines = block.split('\n').map((line) => line.trim()).filter(Boolean);
   if (!lines.length) return null;
-  const numberMatch = lines[0].match(/^\s*(?:Q(?:uestion)?\s*)?(\d+)\s*[.):]/i);
+  const numberMatch = lines[0].match(/^\s*(?:Q(?:uestion)?\s*)?(\d+)\s*[.):]\s+/i);
   const questionNumber = numberMatch ? Number(numberMatch[1]) : null;
 
   const questionParts: string[] = [];
@@ -151,8 +151,12 @@ function parseQuestionBlock(block: string, source: QuestionSource): ParsedQuesti
   for (let lineIndex = 0; lineIndex < lines.length; lineIndex++) {
     let line = lines[lineIndex];
 
+    // Answer keys and detailed solutions follow the chapter's MCQ section.
+    // They must never be appended to the final question's fourth option.
+    if (/^Correct\s+Answers?\b|^Solution\s+for\s+Question\b/i.test(line)) break;
+
     if (lineIndex === 0) {
-      line = line.replace(/^\s*(?:Q(?:uestion)?\s*)?\d+\s*[.):]\s*/i, '').trim();
+      line = line.replace(/^\s*(?:Q(?:uestion)?\s*)?\d+\s*[.):]\s+/i, '').trim();
     }
 
     const answerMatch = line.match(/^(?:Ans(?:wer)?|Correct\s+answer)\s*[:.]?\s*\(?([A-Da-d1-4])\)?[.!]?\s*$/i);
