@@ -262,14 +262,14 @@ export async function importFromPdf(
 
   // Chapter labels are taken only from explicit chapter/unit headings. This avoids
   // guessing a chapter from ordinary uppercase lines or clinical question text.
-  const chapterHeading = /^\\s*(?:CHAPTER|CH\\.?|UNIT|SECTION)\\s*(?:NO\\.?\\s*)?\\d+[\\s.:)\\-–—]+(.{2,100})\\s*$/i;
+  const chapterHeading = /^\s*(?:CHAPTER|CH\.?|UNIT|SECTION)\s*(?:NO\.?\s*)?\d+[\s.:)\-–—]+(.{2,100})\s*$/i;
   let currentChapter: string | null = null;
   const rawQuestions: (ParsedQuestion & { pageNumber: number; ocr: boolean; chapterName: string | null })[] = [];
   for (const page of pages) {
-    const pageLines = page.text.split('\\n');
+    const pageLines = page.text.split('\n');
     for (const line of pageLines) {
       const match = line.match(chapterHeading);
-      if (match?.[1]) currentChapter = match[1].trim().replace(/[.:\\s]+$/, '');
+      if (match?.[1]) currentChapter = match[1].trim().replace(/[.:\s]+$/, '');
     }
     const parsedOnPage = parseQuestionsFromText(page.text, source);
     for (const question of parsedOnPage) {
