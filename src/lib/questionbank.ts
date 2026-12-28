@@ -1,6 +1,6 @@
 import { uid, type MCQDifficulty, type QuestionBankItem, type QuestionSource } from './types';
 import * as db from './db';
-import { parseEndSolutions } from './solution-parser.js';
+import { parseEndSolutionEntries } from './solution-parser.js';
 
 export interface ImportSummary {
   imported: number;
@@ -131,6 +131,7 @@ export interface ParsedQuestion {
   examYear: number | null;
   source: QuestionSource;
   questionNumber: number | null;
+  chapterName: string | null;
 }
 
 function parseQuestionBlock(block: string, source: QuestionSource): ParsedQuestion | null {
@@ -230,6 +231,7 @@ function parseQuestionBlock(block: string, source: QuestionSource): ParsedQuesti
     examYear,
     source,
     questionNumber,
+    chapterName: null,
   };
 }
 
@@ -250,17 +252,49 @@ export async function importFromPdf(
 ): Promise<ImportSummary> {
   const { pages, ocrSkippedPages } = await extractPdfPagesWithOcr(file, options.useOcr);
   const fullText = pages.map((page) => page.text).join('\n\n');
-  const solutions = parseEndSolutions(fullText);
-  const all = pages.map((p) => ({ ...p, parsed: parseQuestionsFromText(p.text, source) }));
-  const rawQuestions = all.flatMap((p) => p.parsed.map((q) => ({ ...q, pageNumber: p.pageNumber, ocr: p.ocr })));
-  const numberCounts = new Map<number, number>();
-  for (const q of rawQuestions) if (q.questionNumber != null) numberCounts.set(q.questionNumber, (numberCounts.get(q.questionNumber) ?? 0) + 1);
-  const parsed = rawQuestions.map((q) => {
-    // Number-only matching is safe only when that question number is unique in this PDF.
-    const solution = q.questionNumber != null && numberCounts.get(q.questionNumber) === 1 ? solutions.get(q.questionNumber) : undefined;
-    return { ...q, correctIndex: q.answerLineFound ? q.correctIndex : solution?.correctIndex ?? q.correctIndex,
-      explanation: q.explanation || solution?.explanation || '',
-      answerLineFound: q.answerLineFound || Boolean(solution), solutionMatched: Boolean(solution) };
+  const solutionEntries = parseEndSolutionEntries(fullText);
+  const solutionOccurrences = new Map<number, number[]>();
+  for (const entry of solutionEntries) {
+    const list = solutionOccurrences.get(entry.questionNumber) ?? [];
+    list.push(solutionEntries.indexOf(entry));
+    solutionOccurrences.set(entry.questionNumber, list);
+  }
+
+  // Chapter labels are taken only from explicit chapter/unit headings. This avoids
+  // guessing a chapter from ordinary uppercase lines or clinical question text.
+  const chapterHeading = /^\\s*(?:CHAPTER|CH\\.?|UNIT|SECTION)\\s*(?:NO\\.?\\s*)?\\d+[\\s.:)\\-–—]+(.{2,100})\\s*$/i;
+  let currentChapter: string | null = null;
+  const rawQuestions: (ParsedQuestion & { pageNumber: number; ocr: boolean; chapterName: string | null })[] = [];
+  for (const page of pages) {
+    const pageLines = page.text.split('\\n');
+    for (const line of pageLines) {
+      const match = line.match(chapterHeading);
+      if (match?.[1]) currentChapter = match[1].trim().replace(/[.:\\s]+$/, '');
+    }
+    const parsedOnPage = parseQuestionsFromText(page.text, source);
+    for (const question of parsedOnPage) {
+      rawQuestions.push({ ...question, pageNumber: page.pageNumber, ocr: page.ocr, chapterName: currentChapter });
+    }
+  }
+
+  // Match the nth occurrence of a question number to the nth solution occurrence.
+  // This supports chapter-wise numbering resets without cross-linking Q1 in two chapters.
+  const questionOccurrences = new Map<number, number>();
+  const parsed = rawQuestions.map((question) => {
+    const occurrence = question.questionNumber == null ? 0 : (questionOccurrences.get(question.questionNumber) ?? 0);
+    if (question.questionNumber != null) questionOccurrences.set(question.questionNumber, occurrence + 1);
+    const solutionIndex = question.questionNumber == null
+      ? undefined
+      : solutionOccurrences.get(question.questionNumber)?.[occurrence];
+    const solution = solutionIndex == null ? undefined : solutionEntries[solutionIndex];
+    const matched = Boolean(solution);
+    return {
+      ...question,
+      correctIndex: question.answerLineFound ? question.correctIndex : solution?.correctIndex ?? question.correctIndex,
+      explanation: question.explanation || solution?.explanation || '',
+      answerLineFound: question.answerLineFound || matched,
+      solutionMatched: matched,
+    };
   });
 
   const importDocumentId = uid();
@@ -286,7 +320,9 @@ export async function importFromPdf(
       }
       continue;
     }
-    const flagged = q.ocr || !q.answerLineFound || q.solutionMatched;
+    // A successfully matched solution is not a reason to flag a question.
+    // OCR-derived text remains reviewable; missing answer keys are flagged.
+    const flagged = q.ocr || !q.answerLineFound;
     if (flagged) summary.flagged++;
     const item: QuestionBankItem = {
       id: uid(),
@@ -301,6 +337,7 @@ export async function importFromPdf(
       sourceDocumentId: importDocumentId,
       sourceDocumentName: file.name,
       sourcePage: q.pageNumber,
+      chapterName: q.chapterName,
       ocrUsed: q.ocr,
       needsVerification: flagged,
       verified: false,
