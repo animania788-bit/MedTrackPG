@@ -423,7 +423,7 @@ export default function QuestionBank() {
                   <img
                     key={imageIndex}
                     src={imageUrl}
-                    alt={\`PDF question illustration \${imageIndex + 1}\`}
+                    alt="PDF question illustration"
                     loading="lazy"
                     className="max-h-72 w-full rounded-xl border border-slate-200 bg-white object-contain dark:border-slate-700"
                   />
