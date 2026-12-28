@@ -1,6 +1,6 @@
 import { uid, type MCQDifficulty, type QuestionBankItem, type QuestionSource } from './types';
 import * as db from './db';
-import { parseEndSolutionEntries } from './solution-parser.js';
+import { parseEndSolutionEntries, parseCorrectAnswerTableEntries } from './solution-parser.js';
 
 export interface ImportSummary {
   imported: number;
@@ -253,11 +253,20 @@ export async function importFromPdf(
   const { pages, ocrSkippedPages } = await extractPdfPagesWithOcr(file, options.useOcr);
   const fullText = pages.map((page) => page.text).join('\n\n');
   const solutionEntries = parseEndSolutionEntries(fullText);
+  const answerTableEntries = parseCorrectAnswerTableEntries(fullText);
   const solutionOccurrences = new Map<number, number[]>();
-  for (const entry of solutionEntries) {
+  for (let index = 0; index < solutionEntries.length; index++) {
+    const entry = solutionEntries[index];
     const list = solutionOccurrences.get(entry.questionNumber) ?? [];
-    list.push(solutionEntries.indexOf(entry));
+    list.push(index);
     solutionOccurrences.set(entry.questionNumber, list);
+  }
+  const tableOccurrences = new Map<number, number[]>();
+  for (let index = 0; index < answerTableEntries.length; index++) {
+    const entry = answerTableEntries[index];
+    const list = tableOccurrences.get(entry.questionNumber) ?? [];
+    list.push(index);
+    tableOccurrences.set(entry.questionNumber, list);
   }
 
   // Chapter labels are taken only from explicit chapter/unit headings. This avoids
@@ -288,17 +297,22 @@ export async function importFromPdf(
     const occurrence = question.questionNumber == null ? 0 : (questionOccurrences.get(question.questionNumber) ?? 0);
     if (question.questionNumber != null) questionOccurrences.set(question.questionNumber, occurrence + 1);
     const solutionIndexes = question.questionNumber == null ? [] : (solutionOccurrences.get(question.questionNumber) ?? []);
-    // Only use occurrence-order matching if every repeated question number was
-    // extracted and the answer key has the same number of entries. If extraction
-    // missed one question, leave the ambiguous answers unassigned instead of shifting.
-    const safeRepeatedMatch = question.questionNumber != null &&
-      questionCounts.get(question.questionNumber) === solutionIndexes.length;
-    const solutionIndex = safeRepeatedMatch ? solutionIndexes[occurrence] : undefined;
+    const tableIndexes = question.questionNumber == null ? [] : (tableOccurrences.get(question.questionNumber) ?? []);
+    // Match only when the extracted question count and answer-key count agree.
+    // This avoids shifting answers when one question was missed by extraction.
+    const solutionIndex = question.questionNumber != null &&
+      questionCounts.get(question.questionNumber) === solutionIndexes.length
+      ? solutionIndexes[occurrence] : undefined;
+    const tableIndex = question.questionNumber != null &&
+      questionCounts.get(question.questionNumber) === tableIndexes.length
+      ? tableIndexes[occurrence] : undefined;
     const solution = solutionIndex == null ? undefined : solutionEntries[solutionIndex];
-    const matched = Boolean(solution);
+    const tableAnswer = tableIndex == null ? undefined : answerTableEntries[tableIndex];
+    const recoveredIndex = solution?.correctIndex ?? tableAnswer?.correctIndex;
+    const matched = recoveredIndex != null && recoveredIndex >= 0;
     return {
       ...question,
-      correctIndex: question.answerLineFound ? question.correctIndex : solution?.correctIndex ?? question.correctIndex,
+      correctIndex: question.answerLineFound ? question.correctIndex : recoveredIndex ?? question.correctIndex,
       explanation: question.explanation || solution?.explanation || '',
       answerLineFound: question.answerLineFound || matched,
       solutionMatched: matched,
