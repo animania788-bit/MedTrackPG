@@ -299,7 +299,9 @@ export async function importFromPdf(
     const line = contentsLines[index].trim();
     const complete = line.match(/^\d+\s*[.)]\s*(.{2,140}?)\s+(\d{1,4})\s*$/);
     if (complete) {
-      const name = complete[1].trim().replace(/\s+/g, ' ');\n      const page = Number(complete[2]);\n      lessonStarts.push({ name, page, key: `${page}:${name}` });
+      const name = complete[1].trim().replace(/\s+/g, ' ');
+      const page = Number(complete[2]);
+      lessonStarts.push({ name, page, key: `${page}:${name}` });
       continue;
     }
     const wrapped = line.match(/^\d+\s*[.)]\s*(.{2,140})$/);
@@ -310,7 +312,9 @@ export async function importFromPdf(
         const continuation = next.replace(/^\d{1,4}\s*/, '').replace(/\s+\d{1,4}\s*$/, '');
         const following = (contentsLines[index + 2] ?? '').trim();
         const extraContinuation = /^(?:and|of|the|in|for|to)\b/i.test(following) ? ' ' + following : '';
-        const name = (wrapped[1] + ' ' + continuation + extraContinuation).trim();\n        const page = Number(pageMatch[1]);\n        lessonStarts.push({ name, page, key: `${page}:${name}` });
+        const name = (wrapped[1] + ' ' + continuation + extraContinuation).trim();
+        const page = Number(pageMatch[1]);
+        lessonStarts.push({ name, page, key: `${page}:${name}` });
         index += extraContinuation ? 2 : 1;
       }
     }
@@ -326,12 +330,12 @@ export async function importFromPdf(
     const lessonText = pages
       .filter((page) => page.pageNumber >= lesson.page && page.pageNumber < nextPage)
       .map((page) => page.text)
-      .join('\\n\\n');
-    solutionsByLesson.set(lesson.name, parseEndSolutionEntries(lessonText));
-    answerTablesByLesson.set(lesson.name, parseCorrectAnswerTableEntries(lessonText));
+      .join('\n\n');
+    solutionsByLesson.set(lesson.key, parseEndSolutionEntries(lessonText));
+    answerTablesByLesson.set(lesson.key, parseCorrectAnswerTableEntries(lessonText));
   }
-  const chapterForPage = (pageNumber: number): string | null => {
-    let active: { page: number; name: string } | undefined;
+  const lessonForPage = (pageNumber: number): { page: number; name: string; key: string } | undefined => {
+    let active: { page: number; name: string; key: string } | undefined;
     for (const lesson of lessonStarts) {
       if (lesson.page <= pageNumber) active = lesson;
       else break;
