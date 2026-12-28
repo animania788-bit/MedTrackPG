@@ -291,14 +291,14 @@ export async function importFromPdf(
   // This document labels lessons by page ranges rather than repeating "Chapter N".
   const lessonStarts: { page: number; name: string; key: string }[] = [];
   const contentsLines = pages
-    .filter((item) => item.pageNumber >= 2 && item.pageNumber <= 6)
+    .filter((item) => item.pageNumber >= 1 && item.pageNumber <= 5)
     .flatMap((item) => item.text.split('\n'));
   for (let index = 0; index < contentsLines.length; index++) {
     const line = contentsLines[index].trim();
     const complete = line.match(/^\d+\s*[.)]\s*(.{2,140}?)\s+(\d{1,4})\s*$/);
     if (complete) {
       const name = complete[1].trim().replace(/\s+/g, ' ');
-      const page = Number(complete[2]);
+      const page = Math.max(1, Number(complete[2]) - 1);
       lessonStarts.push({ name, page, key: `${page}:${name}` });
       continue;
     }
@@ -311,7 +311,7 @@ export async function importFromPdf(
         const following = (contentsLines[index + 2] ?? '').trim();
         const extraContinuation = /^(?:and|of|the|in|for|to)\b/i.test(following) ? ' ' + following : '';
         const name = (wrapped[1] + ' ' + continuation + extraContinuation).trim();
-        const page = Number(pageMatch[1]);
+        const page = Math.max(1, Number(pageMatch[1]) - 1);
         lessonStarts.push({ name, page, key: `${page}:${name}` });
         index += extraContinuation ? 2 : 1;
       }
