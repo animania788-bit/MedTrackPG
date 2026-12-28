@@ -54,8 +54,9 @@ export function parseEndSolutions(text) {
 
 
 /**
- * Parse the compact "Correct Answers" table used by the Qbank PDF.
- * Rows look like "Question 1    4". Preserve order; numbering resets by lesson.
+ * Parse the compact "Correct Answers" section appended to a chapter Qbank.
+ * Accepts rows such as "Question 1 4", "Q. 1 - D", "1. D" and "1) 4".
+ * Entries stay ordered because numbering may restart in each chapter.
  * @param {string} text
  * @returns {Array<{ questionNumber: number, correctIndex: number }>}
  */
@@ -63,15 +64,22 @@ export function parseCorrectAnswerTableEntries(text) {
   const normalized = String(text ?? '').replace(/\r\n?/g, '\n');
   const entries = [];
   let inTable = false;
-  for (const line of normalized.split('\n')) {
+  for (const rawLine of normalized.split('\n')) {
+    const line = rawLine.trim();
     if (/\bCorrect\s+Answers?\b/i.test(line)) { inTable = true; continue; }
     if (!inTable) continue;
-    if (/\bSolution\s+for\s+Question\b/i.test(line)) { inTable = false; continue; }
-    const match = line.match(/\bQuestion\s*(\d+)\s+([1-4]|[A-D])\b/i);
+    if (/\b(?:Detailed\s+)?Solutions?\b|\bExplanation\s+for\s+Question\b/i.test(line)) {
+      inTable = false;
+      continue;
+    }
+    const match = line.match(/^(?:Question\s*|Q\.?\s*)?(\d{1,4})\s*[.):\-]?\s*(?:\(?([A-D])\)?|([1-4]))\s*[.)\-]?\s*$/i)
+      || line.match(/^Question\s*(\d+)\s+([1-4]|[A-D])\b/i);
     if (!match) continue;
-    const value = match[2].toUpperCase();
+    const value = (match[2] || match[3]).toUpperCase();
     const correctIndex = /^[1-4]$/.test(value) ? Number(value) - 1 : 'ABCD'.indexOf(value);
-    if (correctIndex >= 0 && correctIndex < 4) entries.push({ questionNumber: Number(match[1]), correctIndex });
+    if (correctIndex >= 0 && correctIndex < 4) {
+      entries.push({ questionNumber: Number(match[1]), correctIndex });
+    }
   }
   return entries;
 }
