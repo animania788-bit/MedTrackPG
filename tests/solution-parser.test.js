@@ -106,3 +106,16 @@ Question 2 3
 `);
   assert.deepEqual(entries, [{ questionNumber: 1, correctIndex: 1 }]);
 });
+
+test('recognizes Correct Option labels used in detailed PDF explanations', () => {
+  const entries = parseEndSolutionEntries(`
+Solution for Question 1:
+Correct Option D - Gross national product:
+The explanation follows.
+
+Solution for Question 2:
+Correct Options B - Ordinal Scale Data
+The explanation follows.
+`);
+  assert.deepEqual(entries.map((entry) => entry.correctIndex), [3, 1]);
+});
