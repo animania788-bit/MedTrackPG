@@ -287,12 +287,31 @@ export async function importFromPdf(
     }
     return active?.name ?? null;
   };
-  const rawQuestions: (ParsedQuestion & { pageNumber: number; ocr: boolean; chapterName: string | null })[] = [];
+  // Parse the joined document, not isolated pages. This lets a question stem,
+  // its options, and image captions continue across physical PDF page breaks.
+  const flattenedText = fullText.replace(/\s+/g, ' ');
+  const pageOffsets: { start: number; end: number; page: number; ocr: boolean }[] = [];
+  let runningOffset = 0;
   for (const page of pages) {
-    const parsedOnPage = parseQuestionsFromText(page.text, source);
-    for (const question of parsedOnPage) {
-      rawQuestions.push({ ...question, pageNumber: page.pageNumber, ocr: page.ocr, chapterName: chapterForPage(page.pageNumber) });
-    }
+    const flatPage = page.text.replace(/\s+/g, ' ').trim();
+    if (!flatPage) continue;
+    pageOffsets.push({ start: runningOffset, end: runningOffset + flatPage.length, page: page.pageNumber, ocr: page.ocr });
+    runningOffset += flatPage.length + 2;
+  }
+  const rawQuestions: (ParsedQuestion & { pageNumber: number; ocr: boolean; chapterName: string | null })[] = [];
+  const allQuestions = parseQuestionsFromText(fullText, source);
+  for (const question of allQuestions) {
+    const anchor = question.question.replace(/\s+/g, ' ').slice(0, 100);
+    const position = flattenedText.indexOf(anchor);
+    const sourcePage = pageOffsets.find((item) => position >= item.start && position <= item.end)
+      ?? pageOffsets[0];
+    if (!sourcePage) continue;
+    rawQuestions.push({
+      ...question,
+      pageNumber: sourcePage.page,
+      ocr: sourcePage.ocr,
+      chapterName: chapterForPage(sourcePage.page),
+    });
   }
 
   // Match the nth occurrence of a question number to the nth solution occurrence.
