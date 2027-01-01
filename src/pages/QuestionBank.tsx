@@ -35,6 +35,7 @@ export default function QuestionBank() {
   const { subjects } = useStore();
   const [questions, setQuestions] = useState<QuestionBankItem[] | null>(null);
   const [importing, setImporting] = useState(false);
+  const [importProgress, setImportProgress] = useState<{ processed: number; total: number }>({ processed: 0, total: 0 });
   const [importResult, setImportResult] = useState<ImportSummary | null>(null);
   const [search, setSearch] = useState('');
   const [filterSubject, setFilterSubject] = useState('all');
@@ -49,6 +50,7 @@ export default function QuestionBank() {
   const [savingAttempts, setSavingAttempts] = useState<Record<string, boolean>>({});
   const [selectedIds, setSelectedIds] = useState<string[]>([]);
   const [filterDocument, setFilterDocument] = useState('all');
+  const [filterChapter, setFilterChapter] = useState('all');
 
   const fileRef = useRef<HTMLInputElement>(null);
 
@@ -77,11 +79,13 @@ export default function QuestionBank() {
     if (filterSource !== 'all') list = list.filter((item) => item.source === filterSource);
     if (filterFlagged) list = list.filter((item) => item.needsVerification);
     if (filterDocument !== 'all') list = list.filter((item) => (item.sourceDocumentId || item.sourceDocumentName || '') === filterDocument);
+    if (filterChapter !== 'all') list = list.filter((item) => (item.chapterName || 'Unassigned chapter') === filterChapter);
     return list.sort((a, b) => b.createdAt - a.createdAt);
-  }, [questions, search, filterSubject, filterSource, filterFlagged, filterDocument]);
+  }, [questions, search, filterSubject, filterSource, filterFlagged, filterDocument, filterChapter]);
 
   const handleFile = async (file: File) => {
     setImporting(true);
+    setImportProgress({ processed: 0, total: 0 });
     setImportResult(null);
     try {
       const source: QuestionSource = window.confirm(
@@ -92,7 +96,11 @@ export default function QuestionBank() {
       const useOcr = window.confirm(
         'Is this a scanned PDF (images rather than selectable text)?\n\nOK = run OCR (slower)\nCancel = text extraction only',
       );
-      const summary = await importFromPdf(file, source, { useOcr, subjectId: null });
+      const summary = await importFromPdf(file, source, {
+        useOcr,
+        subjectId: null,
+        onProgress: (processed, total) => setImportProgress({ processed, total }),
+      });
       setImportResult(summary);
       await refresh();
     } catch (error) {
@@ -104,6 +112,7 @@ export default function QuestionBank() {
       });
     } finally {
       setImporting(false);
+      setImportProgress({ processed: 0, total: 0 });
       if (fileRef.current) fileRef.current.value = '';
     }
   };
@@ -276,8 +285,25 @@ export default function QuestionBank() {
         />
         <button className="btn-primary" disabled={importing} onClick={() => fileRef.current?.click()}>
           {importing ? <Loader2 size={16} className="inline animate-spin" /> : <Upload size={16} className="inline" />}
-          {importing ? ' Importing…' : ' Choose PDF to import'}
+          {importing
+            ? importProgress.total
+              ? ` Extracting pages ${importProgress.processed.toLocaleString()} / ${importProgress.total.toLocaleString()}…`
+              : ' Preparing PDF…'
+            : ' Choose PDF to import'}
         </button>
+        {importing && importProgress.total > 0 && (
+          <div className="mt-3 space-y-1" role="status" aria-live="polite">
+            <div className="h-2 overflow-hidden rounded-full bg-slate-200 dark:bg-slate-700">
+              <div
+                className="h-full rounded-full bg-sky-600 transition-[width]"
+                style={{ width: `${Math.min(100, (importProgress.processed / importProgress.total) * 100)}%` }}
+              />
+            </div>
+            <p className="text-xs text-slate-500">
+              PDF text extraction: {Math.round((importProgress.processed / importProgress.total) * 100)}%. Keep this page open.
+            </p>
+          </div>
+        )}
         {importResult && (
           <div className="rounded-xl bg-slate-50 p-3 text-sm dark:bg-slate-800/60">
             <p className="font-semibold">
@@ -329,6 +355,11 @@ export default function QuestionBank() {
           >
             <AlertTriangle size={14} className="inline" /> Flagged
           </button>
+          <select className="input max-w-[190px] flex-1 text-sm" value={filterChapter} onChange={(e) => setFilterChapter(e.target.value)}>
+            <option value="all">All chapters</option>
+            {[...new Set(questions.map((q) => q.chapterName).filter((name): name is string => !!name))].sort().map((name) => <option key={name} value={name}>{name}</option>)}
+            {questions.some((q) => !q.chapterName) && <option value="Unassigned chapter">Unassigned chapter</option>}
+          </select>
           <select className="input max-w-[220px] flex-1 text-sm" value={filterDocument} onChange={(e) => setFilterDocument(e.target.value)}>
             <option value="all">All PDF sources</option>
             {[...new Map(questions.filter((q) => q.sourceDocumentName).map((q) => [q.sourceDocumentId || q.sourceDocumentName!, { id: q.sourceDocumentId || q.sourceDocumentName!, name: q.sourceDocumentName! }])).values()].sort((a, b) => a.name.localeCompare(b.name)).map((source) => <option key={source.id} value={source.id}>{source.name} ({questions.filter((q) => (q.sourceDocumentId || q.sourceDocumentName || '') === source.id).length})</option>)}
@@ -373,6 +404,9 @@ export default function QuestionBank() {
                         {subject.name}
                       </span>
                     )}
+                    {item.chapterName && (
+                      <span className="chip bg-indigo-100 text-[10px] font-bold text-indigo-700 dark:bg-indigo-950 dark:text-indigo-300">{item.chapterName}</span>
+                    )}
                     {item.ocrUsed && (
                       <span className="chip bg-orange-100 text-[10px] font-bold text-orange-700 dark:bg-orange-950 dark:text-orange-300">
                         OCR
@@ -409,6 +443,15 @@ export default function QuestionBank() {
                   </div>
                 </div>
                 <p className="text-sm font-semibold">{item.question}</p>
+                {item.imageUrls?.map((imageUrl, imageIndex) => (
+                  <img
+                    key={imageIndex}
+                    src={imageUrl}
+                    alt="PDF question illustration"
+                    loading="lazy"
+                    className="max-h-72 w-full rounded-xl border border-slate-200 bg-white object-contain dark:border-slate-700"
+                  />
+                ))}
                 <div className="space-y-2">
                   {item.options.map((opt, idx) => {
                     const selected = selectedAnswers[item.id] === idx;
