@@ -59,9 +59,6 @@ jobs:
             echo "Sensitive app-blocker components remain in debug manifest"
             exit 1
           fi
-      - name: Run native unit tests
-        working-directory: android
-        run: ./gradlew testDebugUnitTest --no-daemon
       - name: Build debug APK
         working-directory: android
         run: ./gradlew assembleDebug --no-daemon
@@ -70,3 +67,6 @@ jobs:
           name: medtrackpg-debug-apk
           path: android/app/build/outputs/apk/debug/app-debug.apk
           if-no-files-found: error
+      - name: Run native unit tests
+        working-directory: android
+        run: ./gradlew testDebugUnitTest --no-daemon
