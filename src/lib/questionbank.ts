@@ -30,7 +30,7 @@ async function extractPdfPagesWithOcr(
   file: File,
   useOcr: boolean,
   onProgress?: (processed: number, total: number) => void,
-): Promise<{ pages: { pageNumber: number; text: string; ocr: boolean; imageDataUrl?: string }[]; ocrSkippedPages: number }> {
+): Promise<{ pages: { pageNumber: number; text: string; ocr: boolean; imageDataUrl?: string }[] }> {
   const { GlobalWorkerOptions, getDocument, OPS } = await import('pdfjs-dist');
   GlobalWorkerOptions.workerSrc = new URL('pdfjs-dist/build/pdf.worker.min.mjs', import.meta.url).toString();
   const pdf = await getDocument({ data: await file.arrayBuffer() }).promise;
