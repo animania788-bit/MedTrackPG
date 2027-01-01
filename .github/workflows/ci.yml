@@ -28,6 +28,7 @@ jobs:
   android:
     name: Android unit tests and debug APK
     runs-on: ubuntu-latest
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -61,7 +62,7 @@ jobs:
           fi
       - name: Build debug APK
         working-directory: android
-        run: ./gradlew assembleDebug --no-daemon
+        run: timeout 10m ./gradlew assembleDebug --no-daemon --console=plain --stacktrace
       - uses: actions/upload-artifact@v4
         with:
           name: medtrackpg-debug-apk
@@ -69,4 +70,4 @@ jobs:
           if-no-files-found: error
       - name: Run native unit tests
         working-directory: android
-        run: ./gradlew testDebugUnitTest --no-daemon
+        run: timeout 5m ./gradlew testDebugUnitTest --no-daemon --console=plain --stacktrace
