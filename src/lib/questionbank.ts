@@ -35,6 +35,10 @@ async function extractPdfPagesWithOcr(
   GlobalWorkerOptions.workerSrc = new URL('pdfjs-dist/build/pdf.worker.min.mjs', import.meta.url).toString();
   const pdf = await getDocument({ data: await file.arrayBuffer() }).promise;
   const pages: { pageNumber: number; text: string; ocr: boolean; imageDataUrl?: string }[] = [];
+  // Limit retained page snapshots to prevent base64 image data from exhausting
+  // the WebView heap on long image-heavy question banks.
+  const maxRetainedImageBytes = 16 * 1024 * 1024;
+  let retainedImageBytes = 0;
   try {
     const maxPage = pdf.numPages;
     for (let pageNumber = 1; pageNumber <= maxPage; pageNumber++) {
@@ -86,13 +90,16 @@ async function extractPdfPagesWithOcr(
           canvas.height = Math.ceil(viewport.height);
           const ctx = canvas.getContext('2d', { alpha: false });
           if (ctx) {
-            await page.render({ canvasContext: ctx, viewport }).promise;
-            text = (await ocrPage(canvas)).replace(/\r\n?/g, '\n').trim();
-            ocr = true;
+            try {
+              await page.render({ canvasContext: ctx, viewport }).promise;
+              text = (await ocrPage(canvas)).replace(/\r\n?/g, '\n').trim();
+              ocr = true;
+            } finally {
+              // Also release the backing pixel buffer if OCR throws.
+              canvas.width = 0;
+              canvas.height = 0;
+            }
           }
-          // Explicitly release the backing pixel buffer before the next page.
-          canvas.width = 0;
-          canvas.height = 0;
         } catch {
           // leave text empty; flagged below
         }
@@ -121,10 +128,13 @@ async function extractPdfPagesWithOcr(
             const ctx = canvas.getContext('2d', { alpha: false });
             if (ctx) {
               await page.render({ canvasContext: ctx, viewport }).promise;
-              imageDataUrl = canvas.toDataURL('image/jpeg', 0.45);
+              const snapshot = canvas.toDataURL('image/jpeg', 0.4);
+              const snapshotBytes = snapshot.length * 2;
+              if (retainedImageBytes + snapshotBytes <= maxRetainedImageBytes) {
+                imageDataUrl = snapshot;
+                retainedImageBytes += snapshotBytes;
+              }
             }
-            canvas.width = 0;
-            canvas.height = 0;
             canvas.width = 0;
             canvas.height = 0;
           }
