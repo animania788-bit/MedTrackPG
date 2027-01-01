@@ -218,18 +218,12 @@ function parseQuestionBlock(block: string, source: QuestionSource): ParsedQuesti
       continue;
     }
 
-    const matches = [...line.matchAll(OPTION_PATTERN)];
+    // Option markers must begin a visual line. Matching A)/B)/C) anywhere
+    // in a stem misclassifies enumerated statements (e.g. "A) Police Inspector,
+    // B) Magistrate...") as the MCQ's four answer choices.
+    const matches = [...line.matchAll(OPTION_PATTERN)].filter((match) => match.index === 0);
 
     if (matches.length) {
-      const first = matches[0];
-      const prefix = line.slice(0, first.index).trim();
-
-      if (options.length === 0 && prefix) {
-        questionParts.push(prefix);
-      } else if (currentOption >= 0 && prefix) {
-        options[currentOption] += ' ' + prefix;
-      }
-
       for (let i = 0; i < matches.length && options.length < 4; i++) {
         const match = matches[i];
         const contentStart = (match.index ?? 0) + match[0].length;
