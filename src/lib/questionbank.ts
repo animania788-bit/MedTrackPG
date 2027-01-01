@@ -378,19 +378,22 @@ export async function importFromPdf(
     }
     return undefined;
   };
-  const rawQuestions: (ParsedQuestion & { pageNumber: number; ocr: boolean; chapterName: string | null; lessonKey: string | null })[] = [];
+  const rawQuestions: (ParsedQuestion & { pageNumber: number | null; ocr: boolean; chapterName: string | null; lessonKey: string | null; sourceLocated: boolean })[] = [];
   const allQuestions = parseQuestionsFromText(fullText, source);
   for (const question of allQuestions) {
     const anchor = question.question.replace(/\s+/g, ' ').slice(0, 100);
     const sourcePage = locateQuestionPage(anchor);
-    if (!sourcePage) continue;
+    // Keep a parsed MCQ even when its page anchor cannot be located. Silently
+    // dropping it makes import totals misleading and can shift answer matching.
+    const locatedLesson = sourcePage ? lessonForPage(sourcePage.pageNumber) : undefined;
     rawQuestions.push({
       ...question,
-      pageNumber: sourcePage.pageNumber,
-      ocr: sourcePage.ocr,
-      chapterName: lessonForPage(sourcePage.pageNumber)?.name ?? null,
-      lessonKey: lessonForPage(sourcePage.pageNumber)?.key ?? null,
-      imageUrls: sourcePage.imageDataUrl ? [sourcePage.imageDataUrl] : [],
+      pageNumber: sourcePage?.pageNumber ?? null,
+      ocr: sourcePage?.ocr ?? false,
+      chapterName: locatedLesson?.name ?? null,
+      lessonKey: locatedLesson?.key ?? null,
+      sourceLocated: !!sourcePage,
+      imageUrls: sourcePage?.imageDataUrl ? [sourcePage.imageDataUrl] : [],
     });
   }
 
@@ -456,7 +459,7 @@ export async function importFromPdf(
     }
     // A successfully matched solution is not a reason to flag a question.
     // OCR-derived text remains reviewable; missing answer keys are flagged.
-    const flagged = q.ocr || !q.answerLineFound;
+    const flagged = q.ocr || !q.answerLineFound || !q.sourceLocated;
     if (flagged) summary.flagged++;
     const item: QuestionBankItem = {
       id: uid(),
@@ -486,6 +489,10 @@ export async function importFromPdf(
     await db.put('questionBank', item);
     summary.imported++;
   }
+  const unlocated = rawQuestions.filter((question) => !question.sourceLocated).length;
+  if (unlocated) summary.errors.push(`${unlocated} question(s) were parsed but their source page could not be located. They were retained and flagged for verification; page and chapter metadata may be missing.`);
+  const unmatched = parsed.filter((question) => !question.answerLineFound).length;
+  if (unmatched) summary.errors.push(`${unmatched} question(s) have no matched answer key. They were retained with “Needs check” status.`);
   return summary;
 }
 
