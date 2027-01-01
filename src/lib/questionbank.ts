@@ -78,16 +78,21 @@ async function extractPdfPagesWithOcr(
       // middle pages merely because a document is long.
       if (!text && useOcr) {
         try {
-          const viewport = page.getViewport({ scale: 2 });
+          // Keep OCR canvases small on memory-constrained Android WebViews.
+          const baseViewport = page.getViewport({ scale: 1 });
+          const viewport = page.getViewport({ scale: Math.min(1.25, 1400 / baseViewport.width) });
           const canvas = document.createElement('canvas');
-          canvas.width = viewport.width;
-          canvas.height = viewport.height;
-          const ctx = canvas.getContext('2d');
+          canvas.width = Math.ceil(viewport.width);
+          canvas.height = Math.ceil(viewport.height);
+          const ctx = canvas.getContext('2d', { alpha: false });
           if (ctx) {
             await page.render({ canvasContext: ctx, viewport }).promise;
             text = (await ocrPage(canvas)).replace(/\r\n?/g, '\n').trim();
             ocr = true;
           }
+          // Explicitly release the backing pixel buffer before the next page.
+          canvas.width = 0;
+          canvas.height = 0;
         } catch {
           // leave text empty; flagged below
         }
@@ -106,16 +111,20 @@ async function extractPdfPagesWithOcr(
             !/Correct\s+Answers?\b/i.test(text);
           if (containsImage) {
             const baseViewport = page.getViewport({ scale: 1 });
-            const scale = Math.min(1.25, 1000 / baseViewport.width);
+            // Question snapshots are supplementary; cap them aggressively to
+            // avoid retaining hundreds of multi-megabyte canvases/data URLs.
+            const scale = Math.min(0.8, 640 / baseViewport.width);
             const viewport = page.getViewport({ scale });
             const canvas = document.createElement('canvas');
             canvas.width = Math.ceil(viewport.width);
             canvas.height = Math.ceil(viewport.height);
-            const ctx = canvas.getContext('2d');
+            const ctx = canvas.getContext('2d', { alpha: false });
             if (ctx) {
               await page.render({ canvasContext: ctx, viewport }).promise;
-              imageDataUrl = canvas.toDataURL('image/jpeg', 0.62);
+              imageDataUrl = canvas.toDataURL('image/jpeg', 0.45);
             }
+            canvas.width = 0;
+            canvas.height = 0;
             canvas.width = 0;
             canvas.height = 0;
           }
@@ -340,35 +349,38 @@ export async function importFromPdf(
   };
   // Parse the joined document, not isolated pages. This lets a question stem,
   // its options, and image captions continue across physical PDF page breaks.
-  const flattenedText = pages.map((page) => page.text.replace(/\s+/g, ' ').trim()).filter(Boolean).join(' ');
-  const pageOffsets: { start: number; end: number; page: number; ocr: boolean }[] = [];
-  let runningOffset = 0;
-  for (const page of pages) {
-    const flatPage = page.text.replace(/\s+/g, ' ').trim();
-    if (!flatPage) continue;
-    pageOffsets.push({ start: runningOffset, end: runningOffset + flatPage.length, page: page.pageNumber, ocr: page.ocr });
-    runningOffset += flatPage.length + 1;
-  }
+  // Locate each parsed question against one page at a time. Avoid building a
+  // second flattened copy of a potentially very large PDF in mobile memory.
+  let searchPageIndex = 0;
+  const locateQuestionPage = (anchor: string): typeof pages[number] | undefined => {
+    for (let index = searchPageIndex; index < pages.length; index++) {
+      const page = pages[index];
+      const normalizedPage = page.text.replace(/\s+/g, ' ').trim();
+      if (normalizedPage.includes(anchor)) {
+        searchPageIndex = index;
+        return page;
+      }
+    }
+    // A fallback for unusual PDF reading-order differences.
+    for (let index = 0; index < searchPageIndex; index++) {
+      const page = pages[index];
+      if (page.text.replace(/\s+/g, ' ').trim().includes(anchor)) return page;
+    }
+    return undefined;
+  };
   const rawQuestions: (ParsedQuestion & { pageNumber: number; ocr: boolean; chapterName: string | null; lessonKey: string | null })[] = [];
   const allQuestions = parseQuestionsFromText(fullText, source);
-  let searchFrom = 0;
   for (const question of allQuestions) {
     const anchor = question.question.replace(/\s+/g, ' ').slice(0, 100);
-    const foundAt = flattenedText.indexOf(anchor, searchFrom);
-    const position = foundAt >= 0 ? foundAt : flattenedText.indexOf(anchor);
-    if (position >= 0) searchFrom = position + anchor.length;
-    const sourcePage = pageOffsets.find((item) => position >= item.start && position <= item.end)
-      ?? pageOffsets[0];
+    const sourcePage = locateQuestionPage(anchor);
     if (!sourcePage) continue;
     rawQuestions.push({
       ...question,
-      pageNumber: sourcePage.page,
+      pageNumber: sourcePage.pageNumber,
       ocr: sourcePage.ocr,
-      chapterName: lessonForPage(sourcePage.page)?.name ?? null,
-      lessonKey: lessonForPage(sourcePage.page)?.key ?? null,
-      imageUrls: pages.find((page) => page.pageNumber === sourcePage.page)?.imageDataUrl
-        ? [pages.find((page) => page.pageNumber === sourcePage.page)!.imageDataUrl!]
-        : [],
+      chapterName: lessonForPage(sourcePage.pageNumber)?.name ?? null,
+      lessonKey: lessonForPage(sourcePage.pageNumber)?.key ?? null,
+      imageUrls: sourcePage.imageDataUrl ? [sourcePage.imageDataUrl] : [],
     });
   }
 
