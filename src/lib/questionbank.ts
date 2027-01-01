@@ -127,8 +127,12 @@ async function extractPdfPagesWithOcr(
         } catch {
           // Text questions remain importable if a page image cannot be rendered.
         }
-        pages.push({ pageNumber, text, ocr, imageDataUrl });
-      } else if (useOcr && !shouldOcrPage) ocrSkippedPages++;
+      }
+      // Keep every page, not only pages beginning with a numbered MCQ.
+      // The answer keys and detailed explanations are on later pages and must
+      // remain available for matching against the questions.
+      if (!text && useOcr && !shouldOcrPage) ocrSkippedPages++;
+      pages.push({ pageNumber, text, ocr, imageDataUrl });
       page.cleanup();
       if (pageNumber % 5 === 0 || pageNumber === maxPage) onProgress?.(pageNumber, maxPage);
     }
@@ -304,7 +308,7 @@ export async function importFromPdf(
     const complete = line.match(/^\d+\s*[.)]\s*(.{2,140}?)\s+(\d{1,4})\s*$/);
     if (complete) {
       const name = complete[1].trim().replace(/\s+/g, ' ');
-      const page = Math.max(1, Number(complete[2]) - 1);
+      const page = Math.max(1, Number(complete[2]));
       lessonStarts.push({ name, page, key: `${page}:${name}` });
       continue;
     }
@@ -317,7 +321,7 @@ export async function importFromPdf(
         const following = (contentsLines[index + 2] ?? '').trim();
         const extraContinuation = /^(?:and|of|the|in|for|to)\b/i.test(following) ? ' ' + following : '';
         const name = (wrapped[1] + ' ' + continuation + extraContinuation).trim();
-        const page = Math.max(1, Number(pageMatch[1]) - 1);
+        const page = Math.max(1, Number(pageMatch[1]));
         lessonStarts.push({ name, page, key: `${page}:${name}` });
         index += extraContinuation ? 2 : 1;
       }
