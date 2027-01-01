@@ -9,11 +9,6 @@ export interface ImportSummary {
   errors: string[];
 }
 
-// Text extraction scans the complete PDF so answer keys placed at the end are found.
-// OCR is more expensive, so its fallback is capped independently.
-const PDF_OCR_PAGE_LIMIT = 500;
-const PDF_OCR_END_PAGE_LIMIT = 200;
-
 // ---------- OCR (Tesseract.js, loaded only when needed) ----------
 
 let workerPromise: Promise<import('tesseract.js').Worker> | null = null;
@@ -40,7 +35,6 @@ async function extractPdfPagesWithOcr(
   GlobalWorkerOptions.workerSrc = new URL('pdfjs-dist/build/pdf.worker.min.mjs', import.meta.url).toString();
   const pdf = await getDocument({ data: await file.arrayBuffer() }).promise;
   const pages: { pageNumber: number; text: string; ocr: boolean; imageDataUrl?: string }[] = [];
-  let ocrSkippedPages = 0;
   try {
     const maxPage = pdf.numPages;
     for (let pageNumber = 1; pageNumber <= maxPage; pageNumber++) {
@@ -80,8 +74,9 @@ async function extractPdfPagesWithOcr(
         .replace(/\n{3,}/g, '\n\n')
         .trim();
       let ocr = false;
-      const shouldOcrPage = pageNumber <= PDF_OCR_PAGE_LIMIT || pageNumber > maxPage - PDF_OCR_END_PAGE_LIMIT;
-      if (!text && useOcr && shouldOcrPage) {
+      // OCR every page without an extractable text layer; never silently omit
+      // middle pages merely because a document is long.
+      if (!text && useOcr) {
         try {
           const viewport = page.getViewport({ scale: 2 });
           const canvas = document.createElement('canvas');
@@ -131,7 +126,6 @@ async function extractPdfPagesWithOcr(
       // Keep every page, not only pages beginning with a numbered MCQ.
       // The answer keys and detailed explanations are on later pages and must
       // remain available for matching against the questions.
-      if (!text && useOcr && !shouldOcrPage) ocrSkippedPages++;
       pages.push({ pageNumber, text, ocr, imageDataUrl });
       page.cleanup();
       if (pageNumber % 5 === 0 || pageNumber === maxPage) onProgress?.(pageNumber, maxPage);
@@ -139,7 +133,7 @@ async function extractPdfPagesWithOcr(
   } finally {
     await pdf.destroy();
   }
-  return { pages, ocrSkippedPages };
+  return { pages };
 }
 
 // ---------- Question parsing ----------
@@ -295,7 +289,7 @@ export async function importFromPdf(
   source: QuestionSource,
   options: { useOcr: boolean; subjectId?: string | null; onProgress?: (processed: number, total: number) => void },
 ): Promise<ImportSummary> {
-  const { pages, ocrSkippedPages } = await extractPdfPagesWithOcr(file, options.useOcr, options.onProgress);
+  const { pages } = await extractPdfPagesWithOcr(file, options.useOcr, options.onProgress);
   const fullText = pages.map((page) => page.text).join('\n\n');
   // Use the PDF's opening contents pages as the authoritative lesson index.
   // This document labels lessons by page ranges rather than repeating "Chapter N".
@@ -429,10 +423,6 @@ export async function importFromPdf(
   const existingItems = await db.getAll('questionBank');
   const existing = new Map(existingItems.map((q) => [q.fingerprint, q]));
   const summary: ImportSummary = { imported: 0, duplicates: 0, flagged: 0, errors: [] };
-  if (ocrSkippedPages > 0) {
-    summary.errors.push(`Text extraction scanned all ${pages.length} text-bearing pages. OCR was limited to the first ${PDF_OCR_PAGE_LIMIT} pages and last ${PDF_OCR_END_PAGE_LIMIT} pages; ${ocrSkippedPages} middle pages had no extractable text and were skipped by OCR.`);
-  }
-
   for (const q of parsed) {
     const fp = fingerprintQuestion(q.question, q.options);
     const prior = existing.get(fp);
