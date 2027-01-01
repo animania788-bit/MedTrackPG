@@ -221,9 +221,9 @@ function parseQuestionBlock(block: string, source: QuestionSource): ParsedQuesti
     // Option markers must begin a visual line. Matching A)/B)/C) anywhere
     // in a stem misclassifies enumerated statements (e.g. "A) Police Inspector,
     // B) Magistrate...") as the MCQ's four answer choices.
-    const matches = [...line.matchAll(OPTION_PATTERN)].filter((match) => match.index === 0);
+    const matches = [...line.matchAll(OPTION_PATTERN)];
 
-    if (matches.length) {
+    if (matches.length && matches[0].index === 0) {
       for (let i = 0; i < matches.length && options.length < 4; i++) {
         const match = matches[i];
         const contentStart = (match.index ?? 0) + match[0].length;
